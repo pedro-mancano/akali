@@ -790,7 +790,7 @@ impl Render for BranchDiffToolbar {
             .multibuffer()
             .read(cx)
             .is_empty();
-        let is_ai_enabled = AgentSettings::get_global(cx).enabled(cx);
+        let is_ai_enabled = cfg!(feature = "ai") && AgentSettings::get_global(cx).enabled(cx);
 
         let show_review_button = !is_multibuffer_empty && is_ai_enabled;
 
@@ -890,7 +890,7 @@ impl Render for BranchDiffToolbar {
                         })),
                 )
             })
-            .when(review_count > 0, |this| {
+            .when(cfg!(feature = "ai") && review_count > 0, |this| {
                 this.child(Divider::vertical()).child(
                     render_send_review_to_agent_button(review_count, &focus_handle).on_click(
                         cx.listener(|this, _, window, cx| {

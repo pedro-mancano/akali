@@ -13,6 +13,7 @@ path = "src/editor.rs"
 doctest = false
 
 [features]
+ai = []
 test-support = [
     "text/test-support",
     "language/test-support",

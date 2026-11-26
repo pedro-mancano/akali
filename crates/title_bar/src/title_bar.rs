@@ -1,4 +1,5 @@
 mod application_menu;
+#[cfg(feature = "collab")]
 pub mod collab;
 mod onboarding_banner;
 mod plan_chip;
@@ -25,6 +26,7 @@ use crate::application_menu::{
 };
 
 use auto_update::AutoUpdateStatus;
+#[cfg(feature = "collab")]
 use call::ActiveCall;
 use client::{Client, UserStore, zed_urls};
 use command_palette_hooks::CommandPaletteFilter;
@@ -196,7 +198,7 @@ fn apply_title_bar_visibility(
 /// Hides or shows the panel layout actions in the command palette based on
 /// whether AI is currently disabled.
 fn update_layout_action_filter(cx: &mut App) {
-    let disable_ai = project::DisableAiSettings::get_global(cx).disable_ai;
+    let disable_ai = !cfg!(feature = "ai") || project::DisableAiSettings::get_global(cx).disable_ai;
     let layout_actions = [
         TypeId::of::<UseClassicLayout>(),
         TypeId::of::<UseAgenticLayout>(),
@@ -226,7 +228,9 @@ pub struct TitleBar {
     _subscriptions: Vec<Subscription>,
     banner: Option<Entity<OnboardingBanner>>,
     update_version: Entity<UpdateVersion>,
+    #[cfg(feature = "collab")]
     screen_share_popover_handle: PopoverMenuHandle<ContextMenu>,
+    #[cfg(feature = "collab")]
     _diagnostics_subscription: Option<gpui::Subscription>,
 }
 
@@ -370,6 +374,7 @@ impl Render for TitleBar {
                 .into_any_element(),
         );
 
+        #[cfg(feature = "collab")]
         children.push(self.render_collaborator_list(window, cx).into_any_element());
 
         if title_bar_settings.show_onboarding_banner {
@@ -394,16 +399,21 @@ impl Render for TitleBar {
                 client::Status::SignedOut | client::Status::AuthenticationError
             );
 
+        let mut right_bar = h_flex()
+            .pr_1()
+            .gap_1()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        #[cfg(feature = "collab")]
+        {
+            right_bar = right_bar.child(self.render_call_controls(window, cx));
+        }
         children.push(
-            h_flex()
-                .pr_1()
-                .gap_1()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(self.render_call_controls(window, cx))
+            right_bar
                 .children(self.render_connection_status(status, cx))
                 .child(self.update_version.clone())
                 .when(
-                    user.is_none()
+                    cfg!(any(feature = "zed-cloud", feature = "collab", feature = "ai"))
+                        && user.is_none()
                         && is_signed_out_or_auth_error
                         && TitleBarSettings::get_global(cx).show_sign_in,
                     |this| this.child(self.render_sign_in_button(cx)),
@@ -478,6 +488,7 @@ impl TitleBar {
         let git_store = project.read(cx).git_store().clone();
         let user_store = workspace.app_state().user_store.clone();
         let client = workspace.app_state().client.clone();
+        #[cfg(feature = "collab")]
         let active_call = ActiveCall::global(cx);
 
         let platform_style = PlatformStyle::platform();
@@ -501,6 +512,7 @@ impl TitleBar {
             }),
         );
 
+        #[cfg(feature = "collab")]
         subscriptions.push(cx.observe(&active_call, |this, _, cx| this.active_call_changed(cx)));
         subscriptions.push(
             cx.subscribe(&git_store, move |_, _, event, cx| match event {
@@ -551,10 +563,13 @@ impl TitleBar {
             _subscriptions: subscriptions,
             banner,
             update_version,
+            #[cfg(feature = "collab")]
             screen_share_popover_handle: PopoverMenuHandle::default(),
+            #[cfg(feature = "collab")]
             _diagnostics_subscription: None,
         };
 
+        #[cfg(feature = "collab")]
         this.observe_diagnostics(cx);
 
         this
@@ -1130,11 +1145,13 @@ impl TitleBar {
         )
     }
 
+    #[cfg(feature = "collab")]
     fn active_call_changed(&mut self, cx: &mut Context<Self>) {
         self.observe_diagnostics(cx);
         cx.notify();
     }
 
+    #[cfg(feature = "collab")]
     fn observe_diagnostics(&mut self, cx: &mut Context<Self>) {
         let diagnostics = ActiveCall::global(cx)
             .read(cx)
@@ -1148,6 +1165,7 @@ impl TitleBar {
         }
     }
 
+    #[cfg(feature = "collab")]
     fn share_project(&mut self, cx: &mut Context<Self>) {
         let active_call = ActiveCall::global(cx);
         let project = self.project.clone();
@@ -1156,6 +1174,7 @@ impl TitleBar {
             .detach_and_log_err(cx);
     }
 
+    #[cfg(feature = "collab")]
     fn unshare_project(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let active_call = ActiveCall::global(cx);
         let project = self.project.clone();
@@ -1302,7 +1321,8 @@ impl TitleBar {
                 let user_store = user_store.clone();
                 let workspace = workspace.clone();
 
-                let ai_enabled = !project::DisableAiSettings::get_global(cx).disable_ai;
+                let ai_enabled =
+                    cfg!(feature = "ai") && !project::DisableAiSettings::get_global(cx).disable_ai;
                 let current_layout = AgentSettings::get_layout(cx);
                 let is_editor = matches!(current_layout, WindowLayout::Editor(_));
                 let is_agent = matches!(current_layout, WindowLayout::Agent(_));
@@ -1662,6 +1682,7 @@ mod tests {
         let project = Project::test(fs::FakeFs::new(cx.executor()), [], cx).await;
         cx.update(|cx| {
             let project = project.read(cx);
+            #[cfg(feature = "collab")]
             call::init(project.client(), project.user_store(), cx);
             init(cx);
         });

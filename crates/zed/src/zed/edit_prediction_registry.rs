@@ -1,3 +1,5 @@
+#[cfg(feature = "ai")]
+mod full {
 use client::{Client, UserStore};
 use codestral::{CodestralEditPredictionDelegate, load_codestral_api_key};
 use collections::HashMap;
@@ -485,3 +487,164 @@ mod tests {
             .unwrap();
     }
 }
+}
+
+#[cfg(feature = "ai")]
+pub use full::init;
+
+#[cfg(all(feature = "copilot-inline", not(feature = "ai")))]
+mod copilot_only {
+    use client::{Client, UserStore};
+    use collections::HashMap;
+    use copilot::{Copilot, CopilotEditPredictionDelegate, Reinstall};
+    use editor::{EditPredictionRequestTrigger, Editor};
+    use gpui::{AnyWindowHandle, App, AppContext as _, Context, Entity, WeakEntity};
+    use language::language_settings::{EditPredictionProvider, all_language_settings};
+    use project::{DisableAiSettings, Project};
+    use settings::{Settings, SettingsStore};
+    use std::{cell::RefCell, rc::Rc, sync::Arc};
+    use ui::Window;
+    use workspace::Workspace;
+
+    pub fn init(_client: Arc<Client>, _user_store: Entity<UserStore>, cx: &mut App) {
+        let editors: Rc<RefCell<HashMap<WeakEntity<Editor>, AnyWindowHandle>>> = Rc::default();
+        let projects: Rc<RefCell<HashMap<WeakEntity<Project>, Entity<Copilot>>>> = Rc::default();
+
+        cx.observe_new({
+            let projects = projects.clone();
+            move |workspace: &mut Workspace, _window, _cx| {
+                let projects = projects.clone();
+                workspace.register_action(move |workspace, _: &Reinstall, window, cx| {
+                    let project = workspace.project().clone();
+                    if let Some(copilot) = get_or_start_copilot(&projects, &project, cx) {
+                        copilot_ui::reinstall_and_sign_in(copilot, window, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+
+        cx.observe_new({
+            let editors = editors.clone();
+            let projects = projects.clone();
+            move |editor: &mut Editor, window, cx: &mut Context<Editor>| {
+                if !editor.mode().is_full() {
+                    return;
+                }
+                let Some(window) = window else {
+                    return;
+                };
+                let editor_handle = cx.entity().downgrade();
+                cx.on_release({
+                    let editor_handle = editor_handle.clone();
+                    let editors = editors.clone();
+                    move |_, _| {
+                        editors.borrow_mut().remove(&editor_handle);
+                    }
+                })
+                .detach();
+
+                editors
+                    .borrow_mut()
+                    .insert(editor_handle, window.window_handle());
+                let enabled = is_copilot_enabled(cx);
+                assign_copilot_provider(
+                    editor,
+                    enabled,
+                    &projects,
+                    EditPredictionRequestTrigger::EditorCreated,
+                    window,
+                    cx,
+                );
+            }
+        })
+        .detach();
+
+        cx.observe_global::<SettingsStore>({
+            let mut was_enabled = is_copilot_enabled(cx);
+            move |cx| {
+                let is_enabled = is_copilot_enabled(cx);
+                if is_enabled != was_enabled {
+                    was_enabled = is_enabled;
+                    for (editor, window) in editors.borrow().iter() {
+                        _ = window.update(cx, |_window, window, cx| {
+                            _ = editor.update(cx, |editor, cx| {
+                                assign_copilot_provider(
+                                    editor,
+                                    is_enabled,
+                                    &projects,
+                                    EditPredictionRequestTrigger::ProviderChanged,
+                                    window,
+                                    cx,
+                                );
+                            });
+                        });
+                    }
+                    if !is_enabled {
+                        projects.borrow_mut().clear();
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn is_copilot_enabled(cx: &App) -> bool {
+        !DisableAiSettings::get(None, cx).disable_ai
+            && all_language_settings(None, cx).edit_predictions.provider
+                == EditPredictionProvider::Copilot
+    }
+
+    fn get_or_start_copilot(
+        projects: &Rc<RefCell<HashMap<WeakEntity<Project>, Entity<Copilot>>>>,
+        project: &Entity<Project>,
+        cx: &mut App,
+    ) -> Option<Entity<Copilot>> {
+        if DisableAiSettings::get(None, cx).disable_ai {
+            return None;
+        }
+        let weak_project = project.downgrade();
+        if let Some(existing) = projects.borrow().get(&weak_project) {
+            return Some(existing.clone());
+        }
+        let project_ref = project.read(cx);
+        let node = project_ref.node_runtime().cloned()?;
+        let next_id = project_ref.languages().next_language_server_id();
+        let fs = project_ref.fs().clone();
+        let copilot = cx.new(|cx| Copilot::new(Some(project.clone()), next_id, fs, node, cx));
+        projects.borrow_mut().insert(weak_project, copilot.clone());
+        Some(copilot)
+    }
+
+    fn assign_copilot_provider(
+        editor: &mut Editor,
+        enabled: bool,
+        projects: &Rc<RefCell<HashMap<WeakEntity<Project>, Entity<Copilot>>>>,
+        trigger: EditPredictionRequestTrigger,
+        window: &mut Window,
+        cx: &mut Context<Editor>,
+    ) {
+        if !enabled {
+            editor.set_edit_prediction_provider::<CopilotEditPredictionDelegate>(
+                None, trigger, window, cx,
+            );
+            return;
+        }
+        let Some(project) = editor.project().cloned() else {
+            return;
+        };
+        let singleton_buffer = editor.buffer().read(cx).as_singleton();
+        if let Some(copilot) = get_or_start_copilot(projects, &project, cx) {
+            if let Some(buffer) = singleton_buffer {
+                copilot.update(cx, |copilot, cx| {
+                    copilot.register_buffer(&buffer, cx);
+                });
+            }
+            let provider = cx.new(|_| CopilotEditPredictionDelegate::new(copilot));
+            editor.set_edit_prediction_provider(Some(provider), trigger, window, cx);
+        }
+    }
+}
+
+#[cfg(all(feature = "copilot-inline", not(feature = "ai")))]
+pub use copilot_only::init;

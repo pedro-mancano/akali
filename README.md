@@ -1,48 +1,42 @@
-# Zed
+# Akali
 
-[![Zed](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/zed-industries/zed/main/assets/badge/v0.json)](https://zed.dev)
-[![CI](https://github.com/zed-industries/zed/actions/workflows/run_tests.yml/badge.svg)](https://github.com/zed-industries/zed/actions/workflows/run_tests.yml)
+**Akali** is a lightweight, Windows-first fork of [Zed](https://github.com/zed-industries/zed) focused on traditional software development, native tooling, fast startup, and low memory consumption (`< 500 MB` RAM target for normal editing).
 
-Welcome to Zed, a high-performance, multiplayer code editor from the creators of [Atom](https://github.com/atom/atom) and [Tree-sitter](https://github.com/tree-sitter/tree-sitter).
+It preserves Zed's GPU-accelerated editor engine (`gpui`, `editor`, `project`, `workspace`) while removing unnecessary default AI, collaboration, audio, and notebook overhead.
 
----
+## Key Focus Areas
 
-### Installation
+- **Windows-First Native Experience:** Native DirectX 11 + DirectWrite rendering (`gpui_windows`), Windows ConPTY terminal (`powershell.exe`, `pwsh`, `cmd.exe`), Win32 single-instance & filesystem integration.
+- **Full Development Tooling:**
+  - **Editor & IntelliSense:** Tree-sitter syntax highlighting, full LSP support (including `clangd` for C/C++), diagnostics, rename, code actions, semantic highlighting, multi-cursor, split panes.
+  - **Debugger (DAP):** Native Debug Adapter Protocol UI with CodeLLDB and GDB (`-i=dap`), conditional/hit-count breakpoints, watch expressions, call stack, locals, debug console, and memory inspection.
+  - **Git:** Status, inline/multi-file diff, hunk & range staging, commits, branches, stashes, blame, file history, commit graph, and conflict resolution.
+  - **Terminal:** Multi-session integrated terminal powered by `alacritty_terminal` + Windows ConPTY.
+- **Streamlined Default Build (Roadmap):**
+  - Default AI agent UI, multi-provider LLM crates, Zeta/Codestral edit prediction, web search, multiplayer/collab + LiveKit audio, Jupyter REPL, and Dev Containers are gated off by default.
+  - **Opt-in GitHub Copilot Inline:** Official `@github/copilot-language-server` inline completions remain compiled into the default Windows binary, remaining completely idle (zero background processes) unless explicitly enabled and signed in by the user.
 
-On macOS, Linux, and Windows you can [download Zed directly](https://zed.dev/download) or install Zed via your local package manager ([macOS](https://zed.dev/docs/installation#macos)/[Linux](https://zed.dev/docs/linux#installing-via-a-package-manager)/[Windows](https://zed.dev/docs/windows#package-managers)).
+## Building on Windows
 
-Other platforms are not yet available:
+See [docs/WINDOWS.md](./docs/WINDOWS.md) for full prerequisites and troubleshooting.
 
-- Web ([tracking discussion](https://github.com/zed-industries/zed/discussions/26195))
+Quickstart (from PowerShell, using MSVC with Spectre-mitigated libraries):
 
-### Developing Zed
+```powershell
+cmd /c '"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.36 && cargo build --release -p zed'
+```
 
-- [Building Zed for macOS](./docs/src/development/macos.md)
-- [Building Zed for Linux](./docs/src/development/linux.md)
-- [Building Zed for Windows](./docs/src/development/windows.md)
+## Documentation
 
-### Contributing
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Crate layout, subsystem wiring, and AI/non-core coupling map.
+- [docs/WINDOWS.md](./docs/WINDOWS.md) — Windows build requirements, GPU/ConPTY/C++/Debugger setup.
+- [docs/PERFORMANCE.md](./docs/PERFORMANCE.md) — Memory budget (`< 500 MB`), benchmark methodology, and measured baselines.
+- [docs/ROADMAP.md](./docs/ROADMAP.md) — Prioritized implementation roadmap (Phases 0–5).
+- [AGENTS.md](./AGENTS.md) — Repository guidelines for coding agents.
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for ways you can contribute to Zed.
+## Licensing
 
-Also... we're hiring! Check out our [jobs](https://zed.dev/jobs) page for open roles.
-
-### Licensing
-
-Zed source code is licensed primarily under GPL-3.0-or-later, with Apache-2.0 components where marked.
-
-License information for third party dependencies must be correctly provided for CI to pass.
-
-We use [`cargo-about`](https://github.com/EmbarkStudios/cargo-about) to automatically comply with open source licenses. If CI is failing, check the following:
-
-- Is it showing a `no license specified` error for a crate you've created? If so, add `publish = false` under `[package]` in your crate's Cargo.toml.
-- Is the error `failed to satisfy license requirements` for a dependency? If so, first determine what license the project has and whether this system is sufficient to comply with this license's requirements. If you're unsure, ask a lawyer. Once you've verified that this system is acceptable add the license's SPDX identifier to the `accepted` array in `script/licenses/zed-licenses.toml`.
-- Is `cargo-about` unable to find the license for a dependency? If so, add a clarification field at the end of `script/licenses/zed-licenses.toml`, as specified in the [cargo-about book](https://embarkstudios.github.io/cargo-about/cli/generate/config.html#crate-configuration).
-
-## Sponsorship
-
-Zed is developed by **Zed Industries, Inc.**, a for-profit company.
-
-If you’d like to financially support the project, you can do so via GitHub Sponsors.
-Sponsorships go directly to Zed Industries and are used as general company revenue.
-There are no perks or entitlements associated with sponsorship.
+Akali inherits Zed's licensing:
+- Editor and application crates (`crates/zed`, `crates/editor`, `crates/workspace`, `crates/project`, `crates/git`, `crates/dap`, `crates/terminal`, etc.) are licensed under **`GPL-3.0-or-later`** ([LICENSE-GPL](./LICENSE-GPL)).
+- Framework and extension API crates (`crates/gpui`, `crates/gpui_windows`, `crates/gpui_wgpu`, `crates/extension_api`) are licensed under **`Apache-2.0`** ([LICENSE-APACHE](./LICENSE-APACHE)).
+- Third-party dependency license compliance is checked with `cargo-about` using `script/licenses/zed-licenses.toml` (AGPL dependencies are not permitted).

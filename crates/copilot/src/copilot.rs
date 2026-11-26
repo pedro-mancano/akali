@@ -505,10 +505,15 @@ impl Copilot {
             };
         }
 
-        for env_var in [
+        #[cfg(feature = "copilot-chat")]
+        let env_vars = [
             copilot_chat::COPILOT_OAUTH_ENV_VAR,
             copilot_chat::GITHUB_COPILOT_OAUTH_ENV_VAR,
-        ] {
+        ];
+        #[cfg(not(feature = "copilot-chat"))]
+        let env_vars = ["GH_COPILOT_TOKEN", "GITHUB_COPILOT_TOKEN"];
+
+        for env_var in env_vars {
             if let Ok(oauth_token) = env::var(env_var) {
                 env.insert(env_var.to_string(), oauth_token);
                 break;

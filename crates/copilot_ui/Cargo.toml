@@ -15,6 +15,7 @@ test = false
 
 [features]
 default = []
+copilot-chat = ["dep:copilot_chat", "copilot/copilot-chat"]
 test-support = [
     "copilot/test-support",
     "gpui/test-support",
@@ -23,7 +24,7 @@ test-support = [
 [dependencies]
 anyhow.workspace = true
 copilot.workspace = true
-copilot_chat.workspace = true
+copilot_chat = { workspace = true, optional = true }
 gpui.workspace = true
 language.workspace = true
 log.workspace = true

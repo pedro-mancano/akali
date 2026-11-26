@@ -1,5 +1,6 @@
 use crate::handle_open_request;
 use crate::restore_or_create_workspace;
+#[cfg(feature = "ai")]
 use agent_ui::ExternalSourcePrompt;
 use anyhow::{Context as _, Result, anyhow};
 use cli::{CliRequest, CliResponse, CliResponseSink};
@@ -57,9 +58,11 @@ pub enum OpenRequestKind {
     Extension {
         extension_id: String,
     },
+    #[cfg(feature = "ai")]
     AgentPanel {
         external_source_prompt: Option<ExternalSourcePrompt>,
     },
+    #[cfg(feature = "ai")]
     InstallSkill {
         /// Full `SKILL.md` contents embedded in a `zed://skill` share link.
         content: String,
@@ -91,12 +94,14 @@ impl std::fmt::Debug for OpenRequestKind {
                 .debug_struct("Extension")
                 .field("extension_id", extension_id)
                 .finish(),
+            #[cfg(feature = "ai")]
             Self::AgentPanel {
                 external_source_prompt,
             } => f
                 .debug_struct("AgentPanel")
                 .field("external_source_prompt", external_source_prompt)
                 .finish(),
+            #[cfg(feature = "ai")]
             Self::InstallSkill { content } => f
                 .debug_struct("InstallSkill")
                 .field("content_len", &content.len())
@@ -172,10 +177,16 @@ impl OpenRequest {
                 this.kind = Some(OpenRequestKind::Extension {
                     extension_id: extension_id.to_string(),
                 });
-            } else if url.starts_with(agent_skills::SKILL_SHARE_LINK_PREFIX) {
-                this.parse_skill_install_url(&url)?
-            } else if let Some(agent_path) = url.strip_prefix("zed://agent") {
-                this.parse_agent_url(agent_path)
+            } else if cfg!(feature = "ai") && url.starts_with("zed://skill") {
+                #[cfg(feature = "ai")]
+                if url.starts_with(agent_skills::SKILL_SHARE_LINK_PREFIX) {
+                    this.parse_skill_install_url(&url)?;
+                }
+            } else if cfg!(feature = "ai") && url.starts_with("zed://agent") {
+                #[cfg(feature = "ai")]
+                if let Some(agent_path) = url.strip_prefix("zed://agent") {
+                    this.parse_agent_url(agent_path);
+                }
             } else if url == "zed://" || url == "zed://open" || url == "zed://open/" {
                 this.kind = Some(OpenRequestKind::FocusApp);
             } else if let Some(schema_path) = url.strip_prefix("zed://schemas/") {
@@ -227,6 +238,7 @@ impl OpenRequest {
         }
     }
 
+    #[cfg(feature = "ai")]
     fn parse_agent_url(&mut self, agent_path: &str) {
         // Format: "" or "?prompt=<text>".
         let agent_path = agent_path.trim_prefix('/');
@@ -240,6 +252,7 @@ impl OpenRequest {
         });
     }
 
+    #[cfg(feature = "ai")]
     fn parse_skill_install_url(&mut self, url: &str) -> Result<()> {
         // Format: zed://skill?data=<base64url of SKILL.md contents>
         let content = agent_skills::decode_skill_share_link(url)?;

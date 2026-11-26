@@ -1,16 +1,74 @@
 [package]
-description = "The fast, collaborative code editor."
+description = "Lightweight, Windows-first code editor forked from Zed."
 edition.workspace = true
 name = "zed"
 version = "1.32.0"
 publish.workspace = true
 license = "GPL-3.0-or-later"
-default-run = "zed"
+default-run = "akali"
 
 [lints]
 workspace = true
 
 [features]
+default = ["copilot-inline"]
+copilot-inline = [
+    "dep:copilot",
+    "dep:copilot_ui",
+    "settings_ui/copilot-inline",
+]
+ai = [
+    "copilot-inline",
+    "copilot/copilot-chat",
+    "copilot_ui/copilot-chat",
+    "diagnostics/ai",
+    "editor/ai",
+    "git_ui/ai",
+    "language_tools/ai",
+    "onboarding/ai",
+    "settings_ui/ai",
+    "title_bar/ai",
+    "workspace/ai",
+    "client/zed-cloud",
+    "dep:acp_thread",
+    "dep:acp_tools",
+    "dep:agent",
+    "dep:agent-client-protocol",
+    "dep:agent_skills",
+    "dep:agent_ui",
+    "dep:codestral",
+    "dep:copilot_chat",
+    "dep:edit_prediction",
+    "dep:edit_prediction_ui",
+    "dep:language_model",
+    "dep:language_models",
+    "dep:prompt_store",
+    "dep:sidebar",
+    "dep:web_search",
+    "dep:web_search_providers",
+]
+collab = [
+    "git_ui/call",
+    "title_bar/collab",
+    "settings_ui/audio",
+    "client/zed-cloud",
+    "dep:audio",
+    "dep:call",
+    "dep:channel",
+    "dep:collab_ui",
+]
+repl = ["dep:repl"]
+dev-containers = [
+    "recent_projects/dev-containers",
+    "dep:dev_container",
+]
+zed-cloud = [
+    "client/zed-cloud",
+    "title_bar/zed-cloud",
+    "dep:auto_update",
+    "dep:auto_update_ui",
+    "dep:crashes",
+]
 tracy = ["ztracing/tracy"]
 # LEAK_BACKTRACE=1 cargo run --features zed/track-project-leak --profile release-fast
 track-project-leak = ["gpui/leak-detection"]
@@ -54,7 +112,7 @@ visual-tests = [
 ]
 
 [[bin]]
-name = "zed"
+name = "akali"
 path = "src/main.rs"
 
 [[bin]]
@@ -63,46 +121,46 @@ path = "src/visual_test_runner.rs"
 required-features = ["visual-tests"]
 
 [dependencies]
-acp_thread.workspace = true
-acp_tools.workspace = true
+acp_thread = { workspace = true, optional = true }
+acp_tools = { workspace = true, optional = true }
 action_log = { workspace = true, optional = true }
 activity_indicator.workspace = true
-agent-client-protocol.workspace = true
-agent.workspace = true
+agent-client-protocol = { workspace = true, optional = true }
+agent = { workspace = true, optional = true }
 agent_servers = { workspace = true, optional = true }
 agent_settings.workspace = true
-agent_skills.workspace = true
-agent_ui = { workspace = true, features = ["audio"] }
+agent_skills = { workspace = true, optional = true }
+agent_ui = { workspace = true, features = ["audio"], optional = true }
 anyhow.workspace = true
 askpass.workspace = true
 assets.workspace = true
-audio.workspace = true
-auto_update.workspace = true
-auto_update_ui.workspace = true
+audio = { workspace = true, optional = true }
+auto_update = { workspace = true, optional = true }
+auto_update_ui = { workspace = true, optional = true }
 breadcrumbs.workspace = true
-call.workspace = true
+call = { workspace = true, optional = true }
 call_hierarchy.workspace = true
-channel.workspace = true
+channel = { workspace = true, optional = true }
 chrono.workspace = true
 clap.workspace = true
 cli.workspace = true
 client.workspace = true
 clock = { workspace = true, optional = true }
-codestral.workspace = true
-collab_ui.workspace = true
+codestral = { workspace = true, optional = true }
+collab_ui = { workspace = true, optional = true }
 collections.workspace = true
 command_palette.workspace = true
 component_preview.workspace = true
-copilot.workspace = true
-copilot_chat.workspace = true
-copilot_ui.workspace = true
-crashes.workspace = true
+copilot = { workspace = true, optional = true }
+copilot_chat = { workspace = true, optional = true }
+copilot_ui = { workspace = true, optional = true }
+crashes = { workspace = true, optional = true }
 dap_adapters.workspace = true
 db.workspace = true
 debug_adapter_extension.workspace = true
 debugger_tools.workspace = true
 debugger_ui.workspace = true
-dev_container.workspace = true
+dev_container = { workspace = true, optional = true }
 diagnostics.workspace = true
 editor.workspace = true
 encoding_selector.workspace = true
@@ -117,7 +175,7 @@ fs.workspace = true
 futures.workspace = true
 git.workspace = true
 git_hosting_providers.workspace = true
-git_ui = { workspace = true, features = ["call"] }
+git_ui.workspace = true
 git_ui_core.workspace = true
 go_to_line.workspace = true
 gpui = { workspace = true, features = ["profiler", "stacker"] }
@@ -137,8 +195,8 @@ system_specs.workspace = true
 tabular_data_preview.workspace = true
 tempfile = { workspace = true, optional = true }
 
-edit_prediction.workspace = true
-edit_prediction_ui.workspace = true
+edit_prediction = { workspace = true, optional = true }
+edit_prediction_ui = { workspace = true, optional = true }
 http_client.workspace = true
 image_viewer.workspace = true
 input_latency_ui.workspace = true
@@ -149,8 +207,8 @@ json_schema_store.workspace = true
 keymap_editor.workspace = true
 language.workspace = true
 language_extension.workspace = true
-language_model.workspace = true
-language_models.workspace = true
+language_model = { workspace = true, optional = true }
+language_models = { workspace = true, optional = true }
 language_onboarding.workspace = true
 language_selector.workspace = true
 language_tools.workspace = true
@@ -178,12 +236,12 @@ project.workspace = true
 project_panel.workspace = true
 project_symbols.workspace = true
 project_bookmarks.workspace = true
-prompt_store.workspace = true
+prompt_store = { workspace = true, optional = true }
 proto.workspace = true
 recent_projects.workspace = true
 release_channel.workspace = true
 remote.workspace = true
-repl.workspace = true
+repl = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["multipart"] }
 reqwest_client.workspace = true
 rope.workspace = true
@@ -196,7 +254,7 @@ settings.workspace = true
 settings_profile_selector.workspace = true
 settings_ui.workspace = true
 shellexpand.workspace = true
-sidebar.workspace = true
+sidebar = { workspace = true, optional = true }
 smol.workspace = true
 snippet_provider.workspace = true
 snippets_ui.workspace = true
@@ -225,8 +283,8 @@ uuid.workspace = true
 vim.workspace = true
 vim_mode_setting.workspace = true
 watch.workspace = true
-web_search.workspace = true
-web_search_providers.workspace = true
+web_search = { workspace = true, optional = true }
+web_search_providers = { workspace = true, optional = true }
 which_key.workspace = true
 workspace.workspace = true
 zed_actions.workspace = true

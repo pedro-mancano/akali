@@ -3,6 +3,7 @@ use copilot::{
     Copilot, GlobalCopilotAuth, Status,
     request::{self, PromptUserDeviceFlow},
 };
+#[cfg(feature = "copilot-chat")]
 use copilot_chat::{CopilotChat, CopilotChatStatus, DeviceFlow};
 use gpui::{
     App, ClipboardItem, Context, DismissEvent, Element, Entity, EventEmitter, FocusHandle,
@@ -83,6 +84,7 @@ fn open_copilot_code_verification_window(copilot: &Entity<Copilot>, window: &Win
     .log_err();
 }
 
+#[cfg(feature = "copilot-chat")]
 fn open_copilot_chat_code_verification_window(
     copilot_chat: &Entity<CopilotChat>,
     window: &Window,
@@ -504,6 +506,7 @@ impl Render for CopilotCodeVerification {
     }
 }
 
+#[cfg(feature = "copilot-chat")]
 pub struct CopilotChatCodeVerification {
     status: CopilotChatStatus,
     connect_clicked: bool,
@@ -512,14 +515,17 @@ pub struct CopilotChatCodeVerification {
     _subscription: Subscription,
 }
 
+#[cfg(feature = "copilot-chat")]
 impl Focusable for CopilotChatCodeVerification {
     fn focus_handle(&self, _: &App) -> gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }
 
+#[cfg(feature = "copilot-chat")]
 impl EventEmitter<DismissEvent> for CopilotChatCodeVerification {}
 
+#[cfg(feature = "copilot-chat")]
 impl CopilotChatCodeVerification {
     pub fn new(
         copilot_chat: &Entity<CopilotChat>,
@@ -689,6 +695,7 @@ impl CopilotChatCodeVerification {
     }
 }
 
+#[cfg(feature = "copilot-chat")]
 impl Render for CopilotChatCodeVerification {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let prompt = match self.status.clone() {
@@ -738,6 +745,7 @@ impl Render for CopilotChatCodeVerification {
 
 pub struct ConfigurationView {
     copilot_status: Option<Status>,
+    #[cfg(feature = "copilot-chat")]
     chat_status: Option<CopilotChatStatus>,
     is_authenticated: Box<dyn Fn(&mut App) -> bool + 'static>,
     edit_prediction: bool,
@@ -749,6 +757,7 @@ pub struct ConfigurationView {
 }
 
 pub enum ConfigurationMode {
+    #[cfg(feature = "copilot-chat")]
     Chat,
     EditPrediction,
 }
@@ -768,6 +777,7 @@ impl ConfigurationView {
 
                 Self {
                     copilot_status: copilot.as_ref().map(|copilot| copilot.0.read(cx).status()),
+                    #[cfg(feature = "copilot-chat")]
                     chat_status: None,
                     is_authenticated: Box::new(is_authenticated),
                     edit_prediction,
@@ -780,6 +790,7 @@ impl ConfigurationView {
                     compact: false,
                 }
             }
+            #[cfg(feature = "copilot-chat")]
             ConfigurationMode::Chat => {
                 let copilot_chat = CopilotChat::global(cx);
 
@@ -816,7 +827,14 @@ impl ConfigurationView {
         if self.edit_prediction {
             matches!(&self.copilot_status, Some(Status::Starting { .. }))
         } else {
-            matches!(&self.chat_status, Some(CopilotChatStatus::Starting))
+            #[cfg(feature = "copilot-chat")]
+            {
+                matches!(&self.chat_status, Some(CopilotChatStatus::Starting))
+            }
+            #[cfg(not(feature = "copilot-chat"))]
+            {
+                false
+            }
         }
     }
 
@@ -830,10 +848,17 @@ impl ConfigurationView {
                     })
             )
         } else {
-            matches!(
-                &self.chat_status,
-                Some(CopilotChatStatus::SigningIn { .. } | CopilotChatStatus::Starting)
-            )
+            #[cfg(feature = "copilot-chat")]
+            {
+                matches!(
+                    &self.chat_status,
+                    Some(CopilotChatStatus::SigningIn { .. } | CopilotChatStatus::Starting)
+                )
+            }
+            #[cfg(not(feature = "copilot-chat"))]
+            {
+                false
+            }
         }
     }
 
@@ -841,7 +866,14 @@ impl ConfigurationView {
         if self.edit_prediction {
             matches!(&self.copilot_status, Some(Status::Error(_)))
         } else {
-            matches!(&self.chat_status, Some(CopilotChatStatus::Error(_)))
+            #[cfg(feature = "copilot-chat")]
+            {
+                matches!(&self.chat_status, Some(CopilotChatStatus::Error(_)))
+            }
+            #[cfg(not(feature = "copilot-chat"))]
+            {
+                false
+            }
         }
     }
 
@@ -849,7 +881,14 @@ impl ConfigurationView {
         if self.edit_prediction {
             self.copilot_status.is_none()
         } else {
-            self.chat_status.is_none()
+            #[cfg(feature = "copilot-chat")]
+            {
+                self.chat_status.is_none()
+            }
+            #[cfg(not(feature = "copilot-chat"))]
+            {
+                true
+            }
         }
     }
 
@@ -909,9 +948,12 @@ impl ConfigurationView {
                     if let Some(copilot) = GlobalCopilotAuth::try_get_or_init(app_state, cx) {
                         initiate_sign_in(copilot.0, window, cx)
                     }
-                } else if let Some(copilot_chat) = CopilotChat::global(cx) {
-                    copilot_chat.update(cx, |copilot_chat, cx| copilot_chat.sign_in(cx));
-                    open_copilot_chat_code_verification_window(&copilot_chat, window, cx);
+                } else {
+                    #[cfg(feature = "copilot-chat")]
+                    if let Some(copilot_chat) = CopilotChat::global(cx) {
+                        copilot_chat.update(cx, |copilot_chat, cx| copilot_chat.sign_in(cx));
+                        open_copilot_chat_code_verification_window(&copilot_chat, window, cx);
+                    }
                 }
             })
     }
@@ -1041,10 +1083,13 @@ impl Render for ConfigurationView {
                         if let Some(auth) = GlobalCopilotAuth::try_global(cx) {
                             initiate_sign_out(auth.0.clone(), window, cx);
                         }
-                    } else if let Some(copilot_chat) = CopilotChat::global(cx) {
-                        copilot_chat
-                            .update(cx, |copilot_chat, cx| copilot_chat.sign_out(cx))
-                            .detach_and_log_err(cx);
+                    } else {
+                        #[cfg(feature = "copilot-chat")]
+                        if let Some(copilot_chat) = CopilotChat::global(cx) {
+                            copilot_chat
+                                .update(cx, |copilot_chat, cx| copilot_chat.sign_out(cx))
+                                .detach_and_log_err(cx);
+                        }
                     }
                 })
                 .into_any_element();

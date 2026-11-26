@@ -15,6 +15,7 @@ doctest = false
 
 [features]
 default = []
+ai = []
 
 [dependencies]
 anyhow.workspace = true

@@ -1618,6 +1618,7 @@ fn default_bounds(
         ),
     };
 
+    let base_size = base_size.min(&display_bounds.size);
     let cascade_offset = point(px(CASCADE_OFFSET), px(CASCADE_OFFSET));
     let proposed_origin = base_origin + cascade_offset;
     let proposed_bounds = Bounds::new(proposed_origin, base_size);

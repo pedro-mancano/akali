@@ -1,22 +1,27 @@
 use gpui::{Action as _, App};
 use itertools::Itertools as _;
-use settings::{
-    AudioInputDeviceName, AudioOutputDeviceName, EditPredictionDataCollectionChoice,
-    LanguageSettingsContent, SemanticTokens, SettingsContent,
-};
+#[cfg(feature = "audio")]
+use settings::{AudioInputDeviceName, AudioOutputDeviceName};
+#[cfg(feature = "ai")]
+use settings::EditPredictionDataCollectionChoice;
+use settings::{LanguageSettingsContent, SemanticTokens, SettingsContent};
 use std::sync::{Arc, OnceLock};
 use strum::{EnumMessage, IntoDiscriminant as _, VariantArray};
 use theme::SystemAppearance;
 use ui::IntoElement;
 
+#[cfg(feature = "audio")]
+use crate::pages::open_audio_test_window;
+#[cfg(any(feature = "ai", feature = "copilot-inline"))]
+use crate::pages::render_edit_prediction_setup_page;
+#[cfg(feature = "ai")]
+use crate::pages::{
+    render_external_agents_page, render_llm_providers_page, render_mcp_servers_page,
+    render_sandbox_settings_page, render_skills_setup_page, render_tool_permissions_setup_page,
+};
 use crate::{
     ActionLink, DynamicItem, PROJECT, SettingField, SettingItem, SettingsFieldMetadata,
     SettingsPage, SettingsPageItem, SubPageLink, USER, active_language, all_language_names,
-    pages::{
-        open_audio_test_window, render_edit_prediction_setup_page, render_external_agents_page,
-        render_llm_providers_page, render_mcp_servers_page, render_sandbox_settings_page,
-        render_skills_setup_page, render_tool_permissions_setup_page,
-    },
 };
 
 const DEFAULT_STRING: String = String::new();
@@ -24,9 +29,13 @@ const DEFAULT_STRING: String = String::new();
 /// to avoid the "NO DEFAULT" case.
 const DEFAULT_EMPTY_STRING: Option<&String> = Some(&DEFAULT_STRING);
 
+#[cfg(feature = "audio")]
 const DEFAULT_AUDIO_OUTPUT: AudioOutputDeviceName = AudioOutputDeviceName(None);
+#[cfg(feature = "audio")]
 const DEFAULT_EMPTY_AUDIO_OUTPUT: Option<&AudioOutputDeviceName> = Some(&DEFAULT_AUDIO_OUTPUT);
+#[cfg(feature = "audio")]
 const DEFAULT_AUDIO_INPUT: AudioInputDeviceName = AudioInputDeviceName(None);
+#[cfg(feature = "audio")]
 const DEFAULT_EMPTY_AUDIO_INPUT: Option<&AudioInputDeviceName> = Some(&DEFAULT_AUDIO_INPUT);
 
 macro_rules! concat_sections {
@@ -63,7 +72,7 @@ macro_rules! concat_sections {
 }
 
 pub(crate) fn settings_data(cx: &App) -> Vec<SettingsPage> {
-    vec![
+    let mut pages = vec![
         general_page(cx),
         appearance_page(),
         keymap_page(),
@@ -75,11 +84,16 @@ pub(crate) fn settings_data(cx: &App) -> Vec<SettingsPage> {
         debugger_page(),
         terminal_page(),
         version_control_page(),
-        collaboration_page(),
-        ai_page(cx),
-        network_page(),
-        developer_page(cx),
-    ]
+    ];
+    #[cfg(feature = "audio")]
+    pages.push(collaboration_page());
+    #[cfg(feature = "ai")]
+    pages.push(ai_page(cx));
+    #[cfg(all(feature = "copilot-inline", not(feature = "ai")))]
+    pages.push(copilot_page());
+    pages.push(network_page());
+    pages.push(developer_page(cx));
+    pages
 }
 
 fn developer_page(cx: &App) -> SettingsPage {
@@ -1181,6 +1195,7 @@ fn appearance_page() -> SettingsPage {
         ]
     }
 
+    #[cfg(feature = "ai")]
     fn agent_panel_font_section() -> [SettingsPageItem; 5] {
         [
             SettingsPageItem::SectionHeader("Agent Panel Font"),
@@ -1669,11 +1684,24 @@ fn appearance_page() -> SettingsPage {
         ]
     }
 
+    #[cfg(feature = "ai")]
     let items: Box<[SettingsPageItem]> = concat_sections!(
         theme_section(),
         buffer_font_section(),
         ui_font_section(),
         agent_panel_font_section(),
+        markdown_preview_font_section(),
+        mermaid_font_section(),
+        text_rendering_section(),
+        cursor_section(),
+        highlighting_section(),
+        guides_section(),
+    );
+    #[cfg(not(feature = "ai"))]
+    let items: Box<[SettingsPageItem]> = concat_sections!(
+        theme_section(),
+        buffer_font_section(),
+        ui_font_section(),
         markdown_preview_font_section(),
         mermaid_font_section(),
         text_rendering_section(),
@@ -6999,6 +7027,7 @@ fn panels_page() -> SettingsPage {
         ]
     }
 
+    #[cfg(feature = "audio")]
     fn collaboration_panel_section() -> [SettingsPageItem; 4] {
         [
             SettingsPageItem::SectionHeader("Collaboration Panel"),
@@ -7070,6 +7099,12 @@ fn panels_page() -> SettingsPage {
         ]
     }
 
+    #[cfg(not(feature = "audio"))]
+    fn collaboration_panel_section() -> [SettingsPageItem; 0] {
+        []
+    }
+
+    #[cfg(feature = "ai")]
     fn agent_panel_section() -> [SettingsPageItem; 7] {
         [
             SettingsPageItem::SectionHeader("Agent Panel"),
@@ -7206,6 +7241,11 @@ fn panels_page() -> SettingsPage {
                 ],
             }),
         ]
+    }
+
+    #[cfg(not(feature = "ai"))]
+    fn agent_panel_section() -> [SettingsPageItem; 0] {
+        []
     }
 
     SettingsPage {
@@ -8996,6 +9036,7 @@ fn version_control_page() -> SettingsPage {
     }
 }
 
+#[cfg(feature = "audio")]
 fn collaboration_page() -> SettingsPage {
     fn calls_section() -> [SettingsPageItem; 3] {
         [
@@ -9033,6 +9074,7 @@ fn collaboration_page() -> SettingsPage {
         ]
     }
 
+    #[cfg(feature = "audio")]
     fn audio_settings() -> [SettingsPageItem; 3] {
         [
             SettingsPageItem::ActionLink(ActionLink {
@@ -9095,13 +9137,28 @@ fn collaboration_page() -> SettingsPage {
         ]
     }
 
+    #[cfg(feature = "audio")]
+    let items = concat_sections![calls_section(), audio_settings()];
+    #[cfg(not(feature = "audio"))]
+    let items = concat_sections![calls_section()];
+
     SettingsPage {
         title: "Collaboration",
-        items: concat_sections![calls_section(), audio_settings()],
+        items,
     }
 }
 
+#[cfg(all(feature = "copilot-inline", not(feature = "ai")))]
+fn copilot_page() -> SettingsPage {
+    SettingsPage {
+        title: "GitHub Copilot",
+        items: edit_prediction_language_settings_section().into_boxed_slice(),
+    }
+}
+
+#[cfg(feature = "ai")]
 fn ai_page(cx: &App) -> SettingsPage {
+    #[cfg(feature = "ai")]
     fn general_section() -> [SettingsPageItem; 8] {
         [
             SettingsPageItem::SectionHeader("General"),
@@ -9272,6 +9329,7 @@ fn ai_page(cx: &App) -> SettingsPage {
         ]
     }
 
+    #[cfg(feature = "ai")]
     fn agent_configuration_section(_cx: &App) -> Box<[SettingsPageItem]> {
         let mut items = vec![SettingsPageItem::SectionHeader("Agent Configuration")];
 
@@ -11706,8 +11764,9 @@ fn non_editor_language_settings_data() -> Box<[SettingsPageItem]> {
     )
 }
 
-fn edit_prediction_language_settings_section() -> [SettingsPageItem; 5] {
-    [
+#[cfg(feature = "ai")]
+fn edit_prediction_language_settings_section() -> Vec<SettingsPageItem> {
+    vec![
         SettingsPageItem::SectionHeader("Edit Predictions"),
         SettingsPageItem::SubPageLink(SubPageLink {
             title: "Configure Providers".into(),
@@ -11798,6 +11857,71 @@ fn edit_prediction_language_settings_section() -> [SettingsPageItem; 5] {
             files: USER | PROJECT,
         }),
     ]
+}
+
+#[cfg(all(feature = "copilot-inline", not(feature = "ai")))]
+fn edit_prediction_language_settings_section() -> Vec<SettingsPageItem> {
+    vec![
+        SettingsPageItem::SectionHeader("GitHub Copilot"),
+        SettingsPageItem::SubPageLink(SubPageLink {
+            title: "Configure GitHub Copilot".into(),
+            r#type: Default::default(),
+            json_path: Some("edit_predictions.providers"),
+            description: Some("Enable and authenticate opt-in GitHub Copilot inline completions.".into()),
+            search_aliases: &[],
+            in_json: false,
+            files: USER,
+            render: render_edit_prediction_setup_page,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Show Edit Predictions",
+            description: "Controls whether inline completions are shown immediately or manually.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                json_path: Some("languages.$(language).show_edit_predictions"),
+                pick: |settings_content| {
+                    language_settings_field(settings_content, |language| {
+                        language.show_edit_predictions.as_ref()
+                    })
+                },
+                write: |settings_content, value, _| {
+                    language_settings_field_mut(settings_content, value, |language, value| {
+                        language.show_edit_predictions = value;
+                    })
+                },
+            }),
+            metadata: None,
+            files: USER | PROJECT,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Disable in Language Scopes",
+            description: "Disable inline completions in these language scopes, such as \"comment\" and \"string\". Use \"...\" to add scopes without repeating the inherited list.",
+            field: Box::new(
+                SettingField {
+                    organization_override: None,
+                    json_path: Some("languages.$(language).edit_predictions_disabled_in"),
+                    pick: |settings_content| {
+                        language_settings_field(settings_content, |language| {
+                            language.edit_predictions_disabled_in.as_ref()
+                        })
+                    },
+                    write: |settings_content, value, _| {
+                        language_settings_field_mut(settings_content, value, |language, value| {
+                            language.edit_predictions_disabled_in = value;
+                        })
+                    },
+                }
+                .unimplemented(),
+            ),
+            metadata: None,
+            files: USER | PROJECT,
+        }),
+    ]
+}
+
+#[cfg(not(any(feature = "ai", feature = "copilot-inline")))]
+fn edit_prediction_language_settings_section() -> Vec<SettingsPageItem> {
+    Vec::new()
 }
 
 fn show_scrollbar_or_editor(

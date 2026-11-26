@@ -1,10 +1,15 @@
+#[cfg(feature = "collab")]
 use collab_ui::collab_panel;
 use gpui::{App, Menu, MenuItem, OsAction};
+#[cfg(feature = "ai")]
 use project::DisableAiSettings;
 use release_channel::ReleaseChannel;
+#[cfg(feature = "ai")]
 use settings::Settings;
 use terminal_view::terminal_panel;
-use zed_actions::{Quit, assistant, debug_panel, dev, git_panel, project_panel};
+#[cfg(feature = "ai")]
+use zed_actions::assistant;
+use zed_actions::{Quit, debug_panel, dev, git_panel, project_panel};
 
 pub fn app_menus(cx: &mut App) -> Vec<Menu> {
     let mut view_items = vec![
@@ -42,11 +47,13 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
         MenuItem::separator(),
         MenuItem::action("Project Panel", project_panel::ToggleFocus),
         MenuItem::action("Outline Panel", outline_panel::ToggleFocus),
+        #[cfg(feature = "collab")]
         MenuItem::action("Collab Panel", collab_panel::ToggleFocus),
         MenuItem::action("Terminal Panel", terminal_panel::Toggle),
         MenuItem::action("Debugger Panel", debug_panel::ToggleFocus),
     ];
 
+    #[cfg(feature = "ai")]
     if !DisableAiSettings::get_global(cx).disable_ai {
         view_items.push(MenuItem::action("Agent Panel", assistant::ToggleFocus));
     }
@@ -68,10 +75,11 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
 
     vec![
         Menu {
-            name: "Zed".into(),
+            name: "Akali".into(),
             disabled: false,
             items: vec![
-                MenuItem::action("About Zed", zed_actions::About),
+                MenuItem::action("About Akali", zed_actions::About),
+                #[cfg(feature = "zed-cloud")]
                 MenuItem::action("Check for Updates", auto_update::Check),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu::new("Settings").items([
@@ -109,7 +117,7 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
                 #[cfg(target_os = "macos")]
                 MenuItem::action("Show All", super::ShowAll),
                 MenuItem::separator(),
-                MenuItem::action("Quit Zed", Quit),
+                MenuItem::action("Quit Akali", Quit),
             ],
         },
         Menu {
@@ -304,6 +312,7 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
             name: "Help".into(),
             disabled: false,
             items: vec![
+                #[cfg(feature = "zed-cloud")]
                 MenuItem::action(
                     "View Release Notes Locally",
                     auto_update_ui::ViewReleaseNotesLocally,

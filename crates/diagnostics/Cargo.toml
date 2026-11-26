@@ -12,6 +12,10 @@ workspace = true
 path = "src/diagnostics.rs"
 doctest = false
 
+[features]
+default = []
+ai = []
+
 [dependencies]
 agent_settings.workspace = true
 anyhow.workspace = true

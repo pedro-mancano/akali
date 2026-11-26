@@ -1,26 +1,41 @@
+#[cfg(feature = "ai")]
 use codestral::{CODESTRAL_API_URL, codestral_api_key_state, codestral_api_url};
+#[cfg(feature = "ai")]
 use edit_prediction::{
     ApiKeyState,
     mercury::{MERCURY_CREDENTIALS_URL, mercury_api_token},
     open_ai_compatible::{open_ai_compatible_api_token, open_ai_compatible_api_url},
 };
+#[cfg(feature = "ai")]
 use edit_prediction_ui::{get_available_providers, set_completion_provider};
-use gpui::{App, Entity, ScrollHandle, TaskExt, prelude::*};
+#[cfg(feature = "ai")]
+use gpui::{Entity, TaskExt};
+use gpui::{App, ScrollHandle, prelude::*};
 use language::language_settings::AllLanguageSettings;
 
 use settings::Settings as _;
-use ui::{ButtonLink, ConfiguredApiCard, ContextMenu, DropdownMenu, DropdownStyle, prelude::*};
+#[cfg(feature = "ai")]
+use ui::ConfiguredApiCard;
+#[cfg(feature = "ai")]
+use ui::ButtonLink;
+use ui::{ContextMenu, DropdownMenu, DropdownStyle, prelude::*};
 use workspace::AppState;
 
+#[cfg(feature = "ai")]
 const OLLAMA_API_URL_PLACEHOLDER: &str = "http://localhost:11434";
+#[cfg(feature = "ai")]
 const OLLAMA_MODEL_PLACEHOLDER: &str = "qwen2.5-coder:3b-base";
 
+#[cfg(feature = "ai")]
 const OPEN_AI_COMPATIBLE_API_URL_PLACEHOLDER: &str = "http://localhost:8080/v1/completions";
+#[cfg(feature = "ai")]
 const OPEN_AI_COMPATIBLE_MODEL_PLACEHOLDER: &str = "qwen2.5-coder:3b-base";
 
+#[cfg(feature = "ai")]
+use crate::{SettingsFieldMetadata, components::SettingsInputField};
 use crate::{
-    SettingField, SettingItem, SettingsFieldMetadata, SettingsPageItem, SettingsWindow, USER,
-    components::{SettingsInputField, SettingsSectionHeader},
+    SettingField, SettingItem, SettingsPageItem, SettingsWindow, USER,
+    components::SettingsSectionHeader,
 };
 
 pub(crate) fn render_edit_prediction_setup_page(
@@ -29,6 +44,7 @@ pub(crate) fn render_edit_prediction_setup_page(
     window: &mut Window,
     cx: &mut Context<SettingsWindow>,
 ) -> AnyElement {
+    #[cfg(feature = "ai")]
     let providers = [
         Some(render_provider_dropdown(window, cx)),
         Some(render_zed_provider(settings_window, window, cx).into_any_element()),
@@ -108,6 +124,12 @@ pub(crate) fn render_edit_prediction_setup_page(
             .into_any_element(),
         ),
     ];
+    #[cfg(not(feature = "ai"))]
+    let providers = [
+        Some(render_copilot_provider_dropdown(window, cx)),
+        render_github_copilot_provider(settings_window, window, cx)
+            .map(IntoElement::into_any_element),
+    ];
 
     div()
         .size_full()
@@ -125,6 +147,83 @@ pub(crate) fn render_edit_prediction_setup_page(
         .into_any_element()
 }
 
+#[cfg(not(feature = "ai"))]
+fn render_copilot_provider_dropdown(window: &mut Window, cx: &mut App) -> AnyElement {
+    let current_provider = AllLanguageSettings::get_global(cx)
+        .edit_predictions
+        .provider;
+    let is_copilot = current_provider == settings::EditPredictionProvider::Copilot;
+    let current_label = if is_copilot { "GitHub Copilot" } else { "Off" };
+
+    let menu = ContextMenu::build(window, cx, move |menu, _, cx| {
+        let fs = <dyn fs::Fs>::global(cx);
+        menu.toggleable_entry("Off", !is_copilot, IconPosition::Start, None, {
+            let fs = fs.clone();
+            move |_, cx| {
+                settings::update_settings_file(fs.clone(), cx, |settings, _| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .get_or_insert_default()
+                        .provider = Some(settings::EditPredictionProvider::None);
+                });
+            }
+        })
+        .toggleable_entry(
+            "GitHub Copilot",
+            is_copilot,
+            IconPosition::Start,
+            None,
+            move |_, cx| {
+                settings::update_settings_file(fs.clone(), cx, |settings, _| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .get_or_insert_default()
+                        .provider = Some(settings::EditPredictionProvider::Copilot);
+                });
+            },
+        )
+    });
+
+    v_flex()
+        .id("provider-selector")
+        .min_w_0()
+        .gap_1p5()
+        .child(SettingsSectionHeader::new("Inline Completions").no_padding(true))
+        .child(
+            h_flex()
+                .pt_2p5()
+                .w_full()
+                .min_w_0()
+                .justify_between()
+                .child(
+                    v_flex()
+                        .w_full()
+                        .min_w_0()
+                        .max_w_1_2()
+                        .child(Label::new("GitHub Copilot"))
+                        .child(
+                            Label::new(
+                                "Enable or disable GitHub Copilot inline completions. Remains completely idle when Off.",
+                            )
+                            .size(LabelSize::Small)
+                            .color(Color::Muted),
+                        ),
+                )
+                .child(
+                    DropdownMenu::new("provider-dropdown", current_label, menu)
+                        .tab_index(0)
+                        .style(DropdownStyle::Outlined)
+                        .attach(gpui::Anchor::BottomRight),
+                ),
+        )
+        .into_any_element()
+}
+
+#[cfg(feature = "ai")]
 fn render_provider_dropdown(window: &mut Window, cx: &mut App) -> AnyElement {
     let current_provider = AllLanguageSettings::get_global(cx)
         .edit_predictions
@@ -184,11 +283,13 @@ fn render_provider_dropdown(window: &mut Window, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
+#[cfg(feature = "ai")]
 enum ApiKeyDocs {
     Link { dashboard_url: SharedString },
     Custom { message: SharedString },
 }
 
+#[cfg(feature = "ai")]
 fn render_api_key_provider(
     icon: IconName,
     title: &'static str,
@@ -352,6 +453,7 @@ fn render_api_key_provider(
     })
 }
 
+#[cfg(feature = "ai")]
 fn render_ollama_provider(
     settings_window: &SettingsWindow,
     window: &mut Window,
@@ -375,6 +477,7 @@ fn render_ollama_provider(
         .child(div().px_neg_8().child(additional_fields))
 }
 
+#[cfg(feature = "ai")]
 fn ollama_settings() -> Box<[SettingsPageItem]> {
     Box::new([
         SettingsPageItem::SettingItem(SettingItem {
@@ -541,6 +644,7 @@ fn ollama_settings() -> Box<[SettingsPageItem]> {
     ])
 }
 
+#[cfg(feature = "ai")]
 fn open_ai_compatible_settings() -> Box<[SettingsPageItem]> {
     Box::new([
         SettingsPageItem::SettingItem(SettingItem {
@@ -707,6 +811,7 @@ fn open_ai_compatible_settings() -> Box<[SettingsPageItem]> {
     ])
 }
 
+#[cfg(feature = "ai")]
 fn codestral_settings() -> Box<[SettingsPageItem]> {
     Box::new([
         SettingsPageItem::SettingItem(SettingItem {
@@ -842,6 +947,7 @@ fn codestral_settings() -> Box<[SettingsPageItem]> {
     ])
 }
 
+#[cfg(feature = "ai")]
 fn mercury_settings() -> Box<[SettingsPageItem]> {
     Box::new([SettingsPageItem::SettingItem(SettingItem {
         title: "Prediction Debounce",
@@ -876,6 +982,7 @@ fn mercury_settings() -> Box<[SettingsPageItem]> {
     })])
 }
 
+#[cfg(feature = "ai")]
 fn zed_settings() -> Box<[SettingsPageItem]> {
     Box::new([SettingsPageItem::SettingItem(SettingItem {
         title: "Prediction Debounce",
@@ -910,6 +1017,7 @@ fn zed_settings() -> Box<[SettingsPageItem]> {
     })])
 }
 
+#[cfg(feature = "ai")]
 fn render_zed_provider(
     settings_window: &SettingsWindow,
     window: &mut Window,

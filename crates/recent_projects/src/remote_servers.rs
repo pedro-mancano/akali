@@ -7,6 +7,7 @@ use crate::{
 };
 mod filter;
 
+#[cfg(feature = "dev-containers")]
 use dev_container::{
     DevContainerConfig, DevContainerContext, find_devcontainer_configs,
     start_dev_container_with_config,
@@ -63,6 +64,7 @@ pub struct RemoteServerProjects {
     ssh_config_updates: Task<()>,
     ssh_config_servers: BTreeSet<SharedString>,
     create_new_window: bool,
+    #[cfg(feature = "dev-containers")]
     dev_container_picker: Option<Entity<Picker<DevContainerPickerDelegate>>>,
     _subscriptions: Vec<Subscription>,
     allow_dismissal: bool,
@@ -90,6 +92,7 @@ impl CreateRemoteServer {
     }
 }
 
+#[cfg(feature = "dev-containers")]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum DevContainerCreationProgress {
     SelectingConfig,
@@ -97,6 +100,7 @@ enum DevContainerCreationProgress {
     Error(String),
 }
 
+#[cfg(feature = "dev-containers")]
 #[derive(Clone)]
 struct CreateRemoteDevContainer {
     view_logs_entry: NavigableEntry,
@@ -104,6 +108,7 @@ struct CreateRemoteDevContainer {
     progress: DevContainerCreationProgress,
 }
 
+#[cfg(feature = "dev-containers")]
 impl CreateRemoteDevContainer {
     fn new(progress: DevContainerCreationProgress, cx: &mut Context<RemoteServerProjects>) -> Self {
         let view_logs_entry = NavigableEntry::focusable(cx);
@@ -178,12 +183,14 @@ struct EditNicknameState {
     editor: Entity<Editor>,
 }
 
+#[cfg(feature = "dev-containers")]
 struct DevContainerPickerDelegate {
     selected_index: usize,
     candidates: Vec<DevContainerConfig>,
     matching_candidates: Vec<DevContainerConfig>,
     parent_modal: WeakEntity<RemoteServerProjects>,
 }
+#[cfg(feature = "dev-containers")]
 impl DevContainerPickerDelegate {
     fn new(
         candidates: Vec<DevContainerConfig>,
@@ -198,6 +205,7 @@ impl DevContainerPickerDelegate {
     }
 }
 
+#[cfg(feature = "dev-containers")]
 impl PickerDelegate for DevContainerPickerDelegate {
     type ListItem = AnyElement;
 
@@ -799,6 +807,7 @@ enum Mode {
     EditNickname(EditNicknameState),
     ProjectPicker(Entity<ProjectPicker>),
     CreateRemoteServer(CreateRemoteServer),
+    #[cfg(feature = "dev-containers")]
     CreateRemoteDevContainer(CreateRemoteDevContainer),
     #[cfg(target_os = "windows")]
     AddWslDistro(AddWslDistro),
@@ -815,6 +824,7 @@ impl Mode {
 
 enum RemoteMatch {
     AddServer,
+    #[cfg(feature = "dev-containers")]
     AddDevContainer,
     AddWsl,
     Separator,
@@ -902,6 +912,7 @@ impl RemoteServerPickerDelegate {
         let mut matches = Vec::new();
         if self.query.trim().is_empty() {
             matches.push(RemoteMatch::AddServer);
+            #[cfg(feature = "dev-containers")]
             if has_open_project && is_local {
                 matches.push(RemoteMatch::AddDevContainer);
             }
@@ -1157,6 +1168,7 @@ impl PickerDelegate for RemoteServerPickerDelegate {
                     })
                     .ok();
             }
+            #[cfg(feature = "dev-containers")]
             RemoteMatch::AddDevContainer => {
                 remote_server_projects
                     .update(cx, |this, cx| {
@@ -1270,6 +1282,7 @@ impl PickerDelegate for RemoteServerPickerDelegate {
             RemoteMatch::AddServer => {
                 Some(self.render_action_item(ix, IconName::Plus, "Connect SSH Server", selected))
             }
+            #[cfg(feature = "dev-containers")]
             RemoteMatch::AddDevContainer => {
                 Some(self.render_action_item(ix, IconName::Plus, "Connect Dev Container", selected))
             }
@@ -1429,6 +1442,7 @@ impl RemoteServerProjects {
 
     /// Creates a new RemoteServerProjects modal that opens directly in dev container creation mode.
     /// Used when suggesting dev container connection from toast notification.
+    #[cfg(feature = "dev-containers")]
     pub fn new_dev_container(
         fs: Arc<dyn Fs>,
         configs: Vec<DevContainerConfig>,
@@ -1550,6 +1564,7 @@ impl RemoteServerProjects {
             ssh_config_updates,
             ssh_config_servers: BTreeSet::new(),
             create_new_window,
+            #[cfg(feature = "dev-containers")]
             dev_container_picker: None,
             _subscriptions: vec![settings_subscription, dismiss_subscription],
             allow_dismissal: true,
@@ -1772,6 +1787,7 @@ impl RemoteServerProjects {
         cx.notify();
     }
 
+    #[cfg(feature = "dev-containers")]
     fn view_in_progress_dev_container(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.allow_dismissal = false;
         self.mode = Mode::CreateRemoteDevContainer(CreateRemoteDevContainer::new(
@@ -1900,6 +1916,7 @@ impl RemoteServerProjects {
 
                 self.create_ssh_server(state.address_editor.clone(), window, cx);
             }
+            #[cfg(feature = "dev-containers")]
             Mode::CreateRemoteDevContainer(_) => {}
             Mode::EditNickname(state) => {
                 let text = Some(state.editor.read(cx).text(cx)).filter(|text| !text.is_empty());
@@ -1938,6 +1955,7 @@ impl RemoteServerProjects {
                 self.mode = Mode::CreateRemoteServer(new_state);
                 cx.notify();
             }
+            #[cfg(feature = "dev-containers")]
             Mode::CreateRemoteDevContainer(CreateRemoteDevContainer {
                 progress: DevContainerCreationProgress::Error(_),
                 ..
@@ -2148,6 +2166,7 @@ impl RemoteServerProjects {
         });
     }
 
+    #[cfg(feature = "dev-containers")]
     fn edit_in_dev_container_json(
         &mut self,
         config: Option<DevContainerConfig>,
@@ -2208,6 +2227,7 @@ impl RemoteServerProjects {
         cx.notify();
     }
 
+    #[cfg(feature = "dev-containers")]
     fn init_dev_container_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let configs = self
             .workspace
@@ -2241,6 +2261,7 @@ impl RemoteServerProjects {
         }
     }
 
+    #[cfg(feature = "dev-containers")]
     fn open_dev_container(
         &self,
         config: Option<DevContainerConfig>,
@@ -2328,6 +2349,7 @@ impl RemoteServerProjects {
         .detach();
     }
 
+    #[cfg(feature = "dev-containers")]
     fn render_create_dev_container(
         &self,
         state: &CreateRemoteDevContainer,
@@ -2463,6 +2485,7 @@ impl RemoteServerProjects {
         }
     }
 
+    #[cfg(feature = "dev-containers")]
     fn render_config_selection(
         &self,
         window: &mut Window,
@@ -3100,6 +3123,7 @@ impl Render for RemoteServerProjects {
                 Mode::CreateRemoteServer(state) => self
                     .render_create_remote_server(state, window, cx)
                     .into_any_element(),
+                #[cfg(feature = "dev-containers")]
                 Mode::CreateRemoteDevContainer(state) => self
                     .render_create_dev_container(state, window, cx)
                     .into_any_element(),

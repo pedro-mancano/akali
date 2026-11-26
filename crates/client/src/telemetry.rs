@@ -244,17 +244,19 @@ impl Telemetry {
             subscribers: Vec::new(),
         }));
 
-        cx.background_spawn({
-            let state = state.clone();
-            let os_version = os_version();
-            state.lock().os_version = Some(os_version);
-            async move {
-                if let Some(tempfile) = File::create(Self::log_file_path()).ok() {
-                    state.lock().log_file = Some(tempfile);
+        if cfg!(any(feature = "zed-cloud", test, feature = "test-support")) {
+            cx.background_spawn({
+                let state = state.clone();
+                let os_version = os_version();
+                state.lock().os_version = Some(os_version);
+                async move {
+                    if let Some(tempfile) = File::create(Self::log_file_path()).ok() {
+                        state.lock().log_file = Some(tempfile);
+                    }
                 }
-            }
-        })
-        .detach();
+            })
+            .detach();
+        }
 
         cx.observe_global::<SettingsStore>({
             let state = state.clone();
@@ -571,6 +573,9 @@ impl Telemetry {
     }
 
     fn report_event(self: &Arc<Self>, mut event: Event) {
+        if !cfg!(any(feature = "zed-cloud", test, feature = "test-support")) {
+            return;
+        }
         let mut state = self.state.lock();
         // RUST_LOG=telemetry=trace to debug telemetry events
         log::trace!(target: "telemetry", "{:?}", event);
@@ -665,6 +670,9 @@ impl Telemetry {
     }
 
     pub async fn flush_events_inner(self: &Arc<Self>) -> Result<()> {
+        if !cfg!(any(feature = "zed-cloud", test, feature = "test-support")) {
+            return Ok(());
+        }
         let (json_bytes, request_body) = {
             let mut state = self.state.lock();
             state.first_event_date_time = None;

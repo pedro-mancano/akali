@@ -337,7 +337,7 @@ fn render_conflict_buttons(
     editor: WeakEntity<Editor>,
     cx: &mut BlockContext,
 ) -> AnyElement {
-    let is_ai_enabled = AgentSettings::get_global(cx).enabled(cx);
+    let is_ai_enabled = cfg!(feature = "ai") && AgentSettings::get_global(cx).enabled(cx);
 
     h_flex()
         .id(cx.block_id)
@@ -567,6 +567,10 @@ impl MergeConflictIndicator {
                 | GitStoreEvent::RepositoryUpdated(_, RepositoryEvent::StatusesChanged, _)
         );
 
+        if !cfg!(feature = "ai") {
+            return;
+        }
+
         let agent_settings = AgentSettings::get_global(cx);
         if !agent_settings.enabled(cx)
             || !agent_settings.show_merge_conflict_indicator
@@ -615,6 +619,10 @@ impl MergeConflictIndicator {
 
 impl Render for MergeConflictIndicator {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !cfg!(feature = "ai") {
+            return Empty.into_any_element();
+        }
+
         let agent_settings = AgentSettings::get_global(cx);
         if !agent_settings.enabled(cx)
             || !agent_settings.show_merge_conflict_indicator

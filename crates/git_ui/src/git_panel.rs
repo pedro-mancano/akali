@@ -2,6 +2,7 @@ mod branch_mode;
 
 use git_ui_core::askpass_modal::AskPassModal;
 pub(crate) use git_ui_core::notifications::{open_output, show_error_toast};
+#[cfg(feature = "ai")]
 use language_model_selector::{LanguageModelSelector, language_model_picker, toggle_in_settings};
 
 use crate::branch_diff::BranchDiff;
@@ -61,6 +62,7 @@ use gpui::{
 };
 use itertools::Itertools;
 use language::{Buffer, BufferEvent, File};
+#[cfg(feature = "ai")]
 use language_model::{
     CompletionIntent, Event as LanguageModelEvent, LanguageModelRegistry, LanguageModelRequest,
     LanguageModelRequestMessage, Role,
@@ -78,6 +80,7 @@ use project::{
     },
     project_settings::{GitPathStyle, ProjectSettings},
 };
+#[cfg(feature = "ai")]
 use prompt_store::RULES_FILE_NAMES;
 use url::Url;
 
@@ -1369,6 +1372,7 @@ pub struct GitPanel {
     git_access: Option<GitAccess>,
     commit_menu_handle: PopoverMenuHandle<ContextMenu>,
     changes_actions_menu_handle: PopoverMenuHandle<ContextMenu>,
+    #[cfg(feature = "ai")]
     commit_message_model_selector: Entity<LanguageModelSelector>,
     remote_action_menu_handle: PopoverMenuHandle<ContextMenu>,
     changes_mode: ChangesMode,
@@ -1625,19 +1629,22 @@ impl GitPanel {
                 }
             });
 
-            let registry = LanguageModelRegistry::global(cx);
-            cx.subscribe(&registry, |_, _, event, cx| match event {
-                LanguageModelEvent::CommitMessageModelChanged
-                | LanguageModelEvent::DefaultModelChanged
-                | LanguageModelEvent::ProviderStateChanged(_)
-                | LanguageModelEvent::AddedProvider(_)
-                | LanguageModelEvent::RemovedProvider(_)
-                | LanguageModelEvent::ProvidersChanged => {
-                    cx.notify();
-                }
-                _ => {}
-            })
-            .detach();
+            #[cfg(feature = "ai")]
+            {
+                let registry = LanguageModelRegistry::global(cx);
+                cx.subscribe(&registry, |_, _, event, cx| match event {
+                    LanguageModelEvent::CommitMessageModelChanged
+                    | LanguageModelEvent::DefaultModelChanged
+                    | LanguageModelEvent::ProviderStateChanged(_)
+                    | LanguageModelEvent::AddedProvider(_)
+                    | LanguageModelEvent::RemovedProvider(_)
+                    | LanguageModelEvent::ProvidersChanged => {
+                        cx.notify();
+                    }
+                    _ => {}
+                })
+                .detach();
+            }
 
             cx.subscribe_in(
                 &git_store,
@@ -1679,39 +1686,41 @@ impl GitPanel {
             )
             .detach();
 
-            let picker = cx.new(|cx| {
-                language_model_picker(
-                    |cx| LanguageModelRegistry::read_global(cx).commit_message_model(cx),
-                    {
-                        let fs = fs.clone();
+            #[cfg(feature = "ai")]
+            let model_selector = {
+                let picker = cx.new(|cx| {
+                    language_model_picker(
+                        |cx| LanguageModelRegistry::read_global(cx).commit_message_model(cx),
+                        {
+                            let fs = fs.clone();
 
-                        move |model, cx| {
-                            let provider = model.provider_id().0.to_string();
-                            let model_id = model.id().0.to_string();
+                            move |model, cx| {
+                                let provider = model.provider_id().0.to_string();
+                                let model_id = model.id().0.to_string();
 
-                            update_settings_file(fs.clone(), cx, move |settings, _cx| {
-                                settings
-                                    .agent
-                                    .get_or_insert_default()
-                                    .set_commit_message_model(provider, model_id);
-                            });
-                        }
-                    },
-                    {
-                        let fs = fs.clone();
+                                update_settings_file(fs.clone(), cx, move |settings, _cx| {
+                                    settings
+                                        .agent
+                                        .get_or_insert_default()
+                                        .set_commit_message_model(provider, model_id);
+                                });
+                            }
+                        },
+                        {
+                            let fs = fs.clone();
 
-                        move |model, should_be_favorite, cx| {
-                            toggle_in_settings(model, should_be_favorite, fs.clone(), cx)
-                        }
-                    },
-                    true,
-                    focus_handle.clone(),
-                    window,
-                    cx,
-                )
-            });
-            let model_selector =
-                cx.new(|_| LanguageModelSelector::new(picker).cycle_favorite_models_enabled(false));
+                            move |model, should_be_favorite, cx| {
+                                toggle_in_settings(model, should_be_favorite, fs.clone(), cx)
+                            }
+                        },
+                        true,
+                        focus_handle.clone(),
+                        window,
+                        cx,
+                    )
+                });
+                cx.new(|_| LanguageModelSelector::new(picker).cycle_favorite_models_enabled(false))
+            };
 
             let mut this = Self {
                 active_repository,
@@ -1778,6 +1787,7 @@ impl GitPanel {
                 git_access: None,
                 commit_menu_handle: PopoverMenuHandle::default(),
                 changes_actions_menu_handle: PopoverMenuHandle::default(),
+                #[cfg(feature = "ai")]
                 commit_message_model_selector: model_selector,
                 remote_action_menu_handle: PopoverMenuHandle::default(),
                 changes_mode: ChangesMode::Uncommitted,
@@ -4555,6 +4565,7 @@ impl GitPanel {
         Some(format!("{} {}", action_text, file_name))
     }
 
+    #[cfg(feature = "ai")]
     fn generate_commit_message_action(
         &mut self,
         _: &git::GenerateCommitMessage,
@@ -4654,6 +4665,7 @@ impl GitPanel {
         compressed
     }
 
+    #[cfg(feature = "ai")]
     async fn load_project_rules(
         project: &Entity<Project>,
         repo_work_dir: &Arc<Path>,
@@ -4759,6 +4771,7 @@ impl GitPanel {
     }
 
     /// Generates a commit message using an LLM.
+    #[cfg(feature = "ai")]
     pub fn generate_commit_message(&mut self, cx: &mut Context<Self>) {
         if !self.can_commit() || !AgentSettings::get_global(cx).enabled(cx) {
             return;
@@ -6888,6 +6901,16 @@ impl GitPanel {
             .anchor(Anchor::TopRight)
     }
 
+    #[cfg(not(feature = "ai"))]
+    pub(crate) fn render_generate_commit_message_button(
+        &self,
+        _model_selector_enabled: bool,
+        _cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        None
+    }
+
+    #[cfg(feature = "ai")]
     pub(crate) fn render_generate_commit_message_button(
         &self,
         model_selector_enabled: bool,
@@ -9938,11 +9961,13 @@ impl GitPanel {
     }
 }
 
+#[cfg(feature = "ai")]
 enum GenerateCommitMessageConfigurationTooltip {
     ConfigureProvider,
     SavedModelUnavailable,
 }
 
+#[cfg(feature = "ai")]
 impl GenerateCommitMessageConfigurationTooltip {
     fn new(cx: &App) -> Self {
         let registry = LanguageModelRegistry::read_global(cx);
@@ -9986,6 +10011,7 @@ impl GenerateCommitMessageConfigurationTooltip {
     }
 }
 
+#[cfg(feature = "ai")]
 impl Render for GenerateCommitMessageConfigurationTooltip {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let description = match self {
@@ -10097,16 +10123,18 @@ impl Render for GitPanel {
             .key_context(self.dispatch_context(window, cx))
             .track_focus(&self.focus_handle)
             .when(has_write_access && !project.is_read_only(cx), |this| {
-                this.on_action(cx.listener(GitPanel::on_commit))
+                let this = this
+                    .on_action(cx.listener(GitPanel::on_commit))
                     .on_action(cx.listener(GitPanel::toggle_skip_hooks))
                     .on_action(cx.listener(GitPanel::on_amend))
                     .on_action(cx.listener(GitPanel::toggle_signoff_enabled))
                     .on_action(cx.listener(Self::stage_all))
                     .on_action(cx.listener(Self::unstage_all))
                     .on_action(cx.listener(Self::restore_tracked_files))
-                    .on_action(cx.listener(Self::clean_all))
-                    .on_action(cx.listener(Self::generate_commit_message_action))
-                    .on_action(cx.listener(Self::stash_all))
+                    .on_action(cx.listener(Self::clean_all));
+                #[cfg(feature = "ai")]
+                let this = this.on_action(cx.listener(Self::generate_commit_message_action));
+                this.on_action(cx.listener(Self::stash_all))
                     .on_action(cx.listener(Self::stash_tracked))
                     .on_action(cx.listener(Self::stash_staged))
                     .on_action(cx.listener(Self::stash_pop))
