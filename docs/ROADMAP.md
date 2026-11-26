@@ -23,10 +23,6 @@ This roadmap tracks the incremental evolution from unmodified upstream Zed (`zed
   - **Copilot Footer Status Bar:** Added `CopilotStatusButton` (`crates/zed/src/zed/edit_prediction_registry.rs`, `crates/copilot`) showing live Off, Booting, Sign-in required, Requesting, Ready, and server error/quota states with a quick-toggle popover.
   - **C/C++ (`clangd`), Debugger & Git:** Verified built-in `CLspAdapter` (`crates/languages/src/c.rs` — `PATH` lookup + `clangd/clangd` Windows auto-download), `CodeLldbDebugAdapter` (`codelldb-win32-x64.vsix`), `GdbDebugAdapter` (verified MSYS2 `GNU gdb 16.3` with `-i=dap`), and `git.exe` (`2.40.1.windows.1`).
 
-## Phase 5: Profiling-Driven Memory & Startup Optimization (`< 500 MB` Target) *(Next)*
-- **What:** Use Windows ETW (`etw_tracing`) and heap/memory profiling to drive targeted optimizations: lazy theme loading (active theme instead of `LoadThemes::All`), Tree-sitter syntax tree & DirectX atlas cache bounds, and Windows worktree/watcher ignore tuning.
-- **Why:** Evidence-based optimization toward `< 500 MB` RAM for normal editing without sacrificing correctness or scrolling/typing smoothness.
-- **Components:** `crates/theme_settings`, `crates/gpui_windows`, `crates/worktree`, `crates/editor`.
-- **Expected Impact:** Reduced cold-start time, lower steady-state `zed.exe` RAM, and bounded GPU atlas memory.
-- **Potential Regressions:** Theme-picker preview latency or glyph atlas thrashing if cache bounds are too small.
-- **Validation:** Re-run Phase 0 benchmark suite and record final numbers in [docs/PERFORMANCE.md](./PERFORMANCE.md).
+## Phase 5: Profiling-Driven Memory & Startup Optimization (`< 500 MB` Target) *(Completed)*
+- **Outcome:** Audited bundled themes (`150 KB`), embedded fonts (`1.56 MB` parallelized), `DirectXAtlas` (already bucketed & ref-counted), and allocator behavior, avoiding unnecessary rewrites. Applied a surgical startup improvement in `crates/zed/src/main.rs` gating `system_id` / `installation_id` behind `zed-cloud`/`ai` so `db\0-global\db.sqlite` is no longer opened or waited on at startup.
+- **Final Verified Footprint:** Scenario B (`akali` workspace + `editor.rs`) measured **`108.34 MB` Working Set / `98.73 MB` Private** (`-56.0%` vs upstream Zed `224.34 MB`), `0` child processes, `0` ConPTY warnings, and `260.30 MB` combined Private when Copilot LSP (`161.57 MB`) is active — well within the `< 500 MB` target. See [docs/PERFORMANCE.md](./PERFORMANCE.md).

@@ -29,7 +29,9 @@ use collab_ui::channel_view::ChannelView;
 use collections::HashMap;
 #[cfg(feature = "zed-cloud")]
 use crashes::InitCrashHandler;
-use db::kvp::{GlobalKeyValueStore, KeyValueStore};
+#[cfg(feature = "zed-cloud")]
+use db::kvp::GlobalKeyValueStore;
+use db::kvp::KeyValueStore;
 use editor::Editor;
 use extension::ExtensionHostProxy;
 use fs::{Fs, RealFs};
@@ -373,7 +375,9 @@ fn main() {
         .with_restart_arguments(restart_arguments);
 
     let app_db = db::AppDatabase::new();
+    #[cfg(feature = "zed-cloud")]
     let system_id = app.background_executor().spawn(system_id());
+    #[cfg(any(feature = "zed-cloud", feature = "ai"))]
     let installation_id = app
         .background_executor()
         .spawn(installation_id(KeyValueStore::from_app_db(&app_db)));
@@ -624,7 +628,9 @@ fn main() {
         client::init(&client, cx);
         feature_flags::FeatureFlagStore::init(cx);
 
+        #[cfg(feature = "zed-cloud")]
         let system_id = cx.foreground_executor().block_on(system_id).ok();
+        #[cfg(any(feature = "zed-cloud", feature = "ai"))]
         let installation_id = cx.foreground_executor().block_on(installation_id).ok();
         let session = cx.foreground_executor().block_on(session);
 
@@ -637,45 +643,44 @@ fn main() {
                 session.id().to_owned(),
                 cx,
             );
-        }
-        #[cfg(feature = "zed-cloud")]
-        cx.subscribe(&user_store, {
-            let telemetry = telemetry.clone();
-            move |_, evt: &client::user::Event, cx| match evt {
-                client::user::Event::PrivateUserInfoUpdated => {
-                    if let Some(crash_client) = cx.try_global::<CrashHandler>() {
-                        crashes::set_user_info(
-                            &crash_client.0,
-                            crashes::UserInfo {
-                                metrics_id: telemetry.metrics_id().map(|s| s.to_string()),
-                                is_staff: telemetry.is_staff(),
-                            },
-                        );
+            cx.subscribe(&user_store, {
+                let telemetry = telemetry.clone();
+                move |_, evt: &client::user::Event, cx| match evt {
+                    client::user::Event::PrivateUserInfoUpdated => {
+                        if let Some(crash_client) = cx.try_global::<CrashHandler>() {
+                            crashes::set_user_info(
+                                &crash_client.0,
+                                crashes::UserInfo {
+                                    metrics_id: telemetry.metrics_id().map(|s| s.to_string()),
+                                    is_staff: telemetry.is_staff(),
+                                },
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            })
+            .detach();
+
+            // We should rename these in the future to `first app open`, `first app open for release channel`, and `app open`
+            if let (Some(system_id), Some(installation_id)) = (&system_id, &installation_id) {
+                match (&system_id, &installation_id) {
+                    (IdType::New(_), IdType::New(_)) => {
+                        telemetry::event!("App First Opened");
+                        telemetry::event!("App First Opened For Release Channel");
+                    }
+                    (IdType::Existing(_), IdType::New(_)) => {
+                        telemetry::event!("App First Opened For Release Channel");
+                    }
+                    (_, IdType::Existing(_)) => {
+                        telemetry::event!("App Opened");
                     }
                 }
-                _ => {}
-            }
-        })
-        .detach();
-
-        #[cfg(feature = "zed-cloud")]
-        let is_new_install = matches!(&installation_id, Some(IdType::New(_)));
-
-        // We should rename these in the future to `first app open`, `first app open for release channel`, and `app open`
-        if let (Some(system_id), Some(installation_id)) = (&system_id, &installation_id) {
-            match (&system_id, &installation_id) {
-                (IdType::New(_), IdType::New(_)) => {
-                    telemetry::event!("App First Opened");
-                    telemetry::event!("App First Opened For Release Channel");
-                }
-                (IdType::Existing(_), IdType::New(_)) => {
-                    telemetry::event!("App First Opened For Release Channel");
-                }
-                (_, IdType::Existing(_)) => {
-                    telemetry::event!("App Opened");
-                }
             }
         }
+
+        #[cfg(feature = "ai")]
+        let is_new_install = matches!(&installation_id, Some(IdType::New(_)));
         let app_session = cx.new(|cx| AppSession::new(session, cx));
 
         let app_state = Arc::new(AppState {
@@ -1935,6 +1940,7 @@ async fn authenticate(client: Arc<Client>, cx: &AsyncApp) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "zed-cloud")]
 async fn system_id() -> Result<IdType> {
     let key_name = "system_id".to_string();
     let db = GlobalKeyValueStore::global();
@@ -1950,6 +1956,7 @@ async fn system_id() -> Result<IdType> {
     Ok(IdType::New(system_id))
 }
 
+#[cfg(any(feature = "zed-cloud", feature = "ai"))]
 async fn installation_id(db: KeyValueStore) -> Result<IdType> {
     let legacy_key_name = "device_id".to_string();
     let key_name = "installation_id".to_string();
@@ -2325,12 +2332,14 @@ struct Args {
     etw_socket: Option<PathBuf>,
 }
 
+#[cfg(any(feature = "zed-cloud", feature = "ai"))]
 #[derive(Clone, Debug)]
 enum IdType {
     New(String),
     Existing(String),
 }
 
+#[cfg(any(feature = "zed-cloud", feature = "ai"))]
 impl ToString for IdType {
     fn to_string(&self) -> String {
         match self {
