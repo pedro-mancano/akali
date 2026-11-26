@@ -91,14 +91,24 @@ fn main() {
         if cfg!(target_arch = "x86_64") || cfg!(target_arch = "aarch64") {
             let out_dir = std::env::var("OUT_DIR").unwrap();
             let out_dir: &std::path::Path = out_dir.as_ref();
-            let target_dir = std::path::Path::new(&out_dir)
-                .parent()
-                .and_then(|p| p.parent())
-                .and_then(|p| p.parent())
+            let target_dir = out_dir
+                .ancestors()
+                .find(|path| path.file_name().is_some_and(|name| name == "build"))
+                .and_then(|build_dir| build_dir.parent())
+                .or_else(|| {
+                    out_dir
+                        .parent()
+                        .and_then(|p| p.parent())
+                        .and_then(|p| p.parent())
+                })
                 .expect("Failed to find target directory");
 
             let conpty_dll_target = target_dir.join("conpty.dll");
             let open_console_target = target_dir.join("OpenConsole.exe");
+
+            if conpty_dll_target.exists() && open_console_target.exists() {
+                return;
+            }
 
             // TODO: Switch back to the stable channel once Microsoft finally decides to publish v1.26
             let conpty_url = "https://github.com/microsoft/terminal/releases/download/v1.25.1912.0/Microsoft.Windows.Console.ConPTY.1.25.260710002-preview.nupkg";

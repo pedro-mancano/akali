@@ -496,27 +496,71 @@ pub use full::init;
 mod copilot_only {
     use client::{Client, UserStore};
     use collections::HashMap;
-    use copilot::{Copilot, CopilotEditPredictionDelegate, Reinstall};
+    use copilot::{
+        Copilot, CopilotEditPredictionDelegate, GlobalCopilotAuth, Reinstall, Status,
+        request::StatusKind,
+    };
     use editor::{EditPredictionRequestTrigger, Editor};
-    use gpui::{AnyWindowHandle, App, AppContext as _, Context, Entity, WeakEntity};
+    use fs::Fs;
+    use gpui::{
+        Anchor, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, IntoElement,
+        Render, Subscription, WeakEntity, Window,
+    };
     use language::language_settings::{EditPredictionProvider, all_language_settings};
     use project::{DisableAiSettings, Project};
-    use settings::{Settings, SettingsStore};
+    use settings::{Settings, SettingsStore, update_settings_file};
     use std::{cell::RefCell, rc::Rc, sync::Arc};
-    use ui::Window;
-    use workspace::Workspace;
+    use ui::{
+        ButtonStyle, Color, ContextMenu, IconButton, IconName, IconSize, PopoverMenu,
+        PopoverMenuHandle, TintColor, Tooltip, prelude::*,
+    };
+    use workspace::{AppState, HideStatusItem, StatusItemView, Workspace, item::ItemHandle};
+
+    #[derive(Default)]
+    struct CopilotProjectRegistry {
+        projects: HashMap<WeakEntity<Project>, Entity<Copilot>>,
+    }
+
+    impl CopilotProjectRegistry {
+        fn get(&self, project: &Entity<Project>) -> Option<Entity<Copilot>> {
+            self.projects.get(&project.downgrade()).cloned()
+        }
+
+        fn insert(
+            &mut self,
+            project: &Entity<Project>,
+            copilot: Entity<Copilot>,
+            cx: &mut Context<Self>,
+        ) {
+            self.projects.insert(project.downgrade(), copilot);
+            cx.notify();
+        }
+
+        fn clear(&mut self, cx: &mut Context<Self>) {
+            if !self.projects.is_empty() {
+                self.projects.clear();
+                cx.notify();
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    struct GlobalCopilotProjectRegistry(Entity<CopilotProjectRegistry>);
+
+    impl Global for GlobalCopilotProjectRegistry {}
 
     pub fn init(_client: Arc<Client>, _user_store: Entity<UserStore>, cx: &mut App) {
         let editors: Rc<RefCell<HashMap<WeakEntity<Editor>, AnyWindowHandle>>> = Rc::default();
-        let projects: Rc<RefCell<HashMap<WeakEntity<Project>, Entity<Copilot>>>> = Rc::default();
+        let registry = cx.new(|_| CopilotProjectRegistry::default());
+        cx.set_global(GlobalCopilotProjectRegistry(registry.clone()));
 
         cx.observe_new({
-            let projects = projects.clone();
+            let registry = registry.clone();
             move |workspace: &mut Workspace, _window, _cx| {
-                let projects = projects.clone();
+                let registry = registry.clone();
                 workspace.register_action(move |workspace, _: &Reinstall, window, cx| {
                     let project = workspace.project().clone();
-                    if let Some(copilot) = get_or_start_copilot(&projects, &project, cx) {
+                    if let Some(copilot) = get_or_start_copilot(&registry, &project, cx) {
                         copilot_ui::reinstall_and_sign_in(copilot, window, cx);
                     }
                 });
@@ -526,7 +570,7 @@ mod copilot_only {
 
         cx.observe_new({
             let editors = editors.clone();
-            let projects = projects.clone();
+            let registry = registry.clone();
             move |editor: &mut Editor, window, cx: &mut Context<Editor>| {
                 if !editor.mode().is_full() {
                     return;
@@ -551,7 +595,7 @@ mod copilot_only {
                 assign_copilot_provider(
                     editor,
                     enabled,
-                    &projects,
+                    &registry,
                     EditPredictionRequestTrigger::EditorCreated,
                     window,
                     cx,
@@ -572,7 +616,7 @@ mod copilot_only {
                                 assign_copilot_provider(
                                     editor,
                                     is_enabled,
-                                    &projects,
+                                    &registry,
                                     EditPredictionRequestTrigger::ProviderChanged,
                                     window,
                                     cx,
@@ -581,7 +625,7 @@ mod copilot_only {
                         });
                     }
                     if !is_enabled {
-                        projects.borrow_mut().clear();
+                        registry.update(cx, |registry, cx| registry.clear(cx));
                     }
                 }
             }
@@ -596,30 +640,31 @@ mod copilot_only {
     }
 
     fn get_or_start_copilot(
-        projects: &Rc<RefCell<HashMap<WeakEntity<Project>, Entity<Copilot>>>>,
+        registry: &Entity<CopilotProjectRegistry>,
         project: &Entity<Project>,
         cx: &mut App,
     ) -> Option<Entity<Copilot>> {
         if DisableAiSettings::get(None, cx).disable_ai {
             return None;
         }
-        let weak_project = project.downgrade();
-        if let Some(existing) = projects.borrow().get(&weak_project) {
-            return Some(existing.clone());
+        if let Some(existing) = registry.read(cx).get(project) {
+            return Some(existing);
         }
         let project_ref = project.read(cx);
         let node = project_ref.node_runtime().cloned()?;
         let next_id = project_ref.languages().next_language_server_id();
         let fs = project_ref.fs().clone();
         let copilot = cx.new(|cx| Copilot::new(Some(project.clone()), next_id, fs, node, cx));
-        projects.borrow_mut().insert(weak_project, copilot.clone());
+        registry.update(cx, |registry, cx| {
+            registry.insert(project, copilot.clone(), cx);
+        });
         Some(copilot)
     }
 
     fn assign_copilot_provider(
         editor: &mut Editor,
         enabled: bool,
-        projects: &Rc<RefCell<HashMap<WeakEntity<Project>, Entity<Copilot>>>>,
+        registry: &Entity<CopilotProjectRegistry>,
         trigger: EditPredictionRequestTrigger,
         window: &mut Window,
         cx: &mut Context<Editor>,
@@ -634,7 +679,7 @@ mod copilot_only {
             return;
         };
         let singleton_buffer = editor.buffer().read(cx).as_singleton();
-        if let Some(copilot) = get_or_start_copilot(projects, &project, cx) {
+        if let Some(copilot) = get_or_start_copilot(registry, &project, cx) {
             if let Some(buffer) = singleton_buffer {
                 copilot.update(cx, |copilot, cx| {
                     copilot.register_buffer(&buffer, cx);
@@ -644,7 +689,280 @@ mod copilot_only {
             editor.set_edit_prediction_provider(Some(provider), trigger, window, cx);
         }
     }
+
+    pub struct CopilotStatusButton {
+        fs: Arc<dyn Fs>,
+        project: Entity<Project>,
+        copilot: Option<Entity<Copilot>>,
+        _copilot_subscription: Option<Subscription>,
+        popover_menu_handle: PopoverMenuHandle<ContextMenu>,
+        _subscriptions: Vec<Subscription>,
+    }
+
+    impl CopilotStatusButton {
+        pub fn new(fs: Arc<dyn Fs>, project: Entity<Project>, cx: &mut Context<Self>) -> Self {
+            let mut subscriptions = Vec::new();
+            subscriptions.push(cx.observe_global::<SettingsStore>(|this, cx| {
+                this.sync_copilot_entity(cx);
+                cx.notify();
+            }));
+
+            if let Some(registry) = cx.try_global::<GlobalCopilotProjectRegistry>().cloned() {
+                subscriptions.push(cx.observe(&registry.0, |this, _, cx| {
+                    this.sync_copilot_entity(cx);
+                    cx.notify();
+                }));
+            }
+
+            let mut button = Self {
+                fs,
+                project,
+                copilot: None,
+                _copilot_subscription: None,
+                popover_menu_handle: PopoverMenuHandle::default(),
+                _subscriptions: subscriptions,
+            };
+            button.sync_copilot_entity(cx);
+            button
+        }
+
+        fn sync_copilot_entity(&mut self, cx: &mut Context<Self>) {
+            let next_copilot = cx
+                .try_global::<GlobalCopilotProjectRegistry>()
+                .and_then(|registry| registry.0.read(cx).get(&self.project))
+                .or_else(|| cx.try_global::<GlobalCopilotAuth>().map(|auth| auth.0.clone()));
+
+            let same_entity = match (&self.copilot, &next_copilot) {
+                (Some(current), Some(next)) => current.entity_id() == next.entity_id(),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same_entity {
+                self._copilot_subscription = next_copilot
+                    .as_ref()
+                    .map(|copilot| cx.observe(copilot, |_, _, cx| cx.notify()));
+                self.copilot = next_copilot;
+            }
+        }
+
+        fn status_display(&self, cx: &App) -> (IconName, Color, bool, String, String) {
+            if !is_copilot_enabled(cx) {
+                return (
+                    IconName::CopilotDisabled,
+                    Color::Muted,
+                    false,
+                    "Off".to_string(),
+                    "GitHub Copilot: Off".to_string(),
+                );
+            }
+
+            let Some(copilot) = &self.copilot else {
+                return (
+                    IconName::CopilotInit,
+                    Color::Muted,
+                    false,
+                    "Idle (open a file to start)".to_string(),
+                    "GitHub Copilot: Enabled (idle until file opened)".to_string(),
+                );
+            };
+
+            let copilot_ref = copilot.read(cx);
+            let status = copilot_ref.status();
+            let server_notification = copilot_ref.server_status_notification().cloned();
+            let is_requesting = copilot_ref.is_requesting();
+
+            match status {
+                Status::Disabled => (
+                    IconName::CopilotDisabled,
+                    Color::Muted,
+                    false,
+                    "Off".to_string(),
+                    "GitHub Copilot: Off".to_string(),
+                ),
+                Status::Starting { .. } => (
+                    IconName::CopilotInit,
+                    Color::Accent,
+                    true,
+                    "Booting…".to_string(),
+                    "GitHub Copilot: Booting language server…".to_string(),
+                ),
+                Status::Error(error) => (
+                    IconName::CopilotError,
+                    Color::Error,
+                    false,
+                    "Error".to_string(),
+                    format!("GitHub Copilot Error: {error}"),
+                ),
+                Status::SigningIn { .. } => (
+                    IconName::CopilotInit,
+                    Color::Accent,
+                    true,
+                    "Signing in…".to_string(),
+                    "GitHub Copilot: Waiting for GitHub sign-in…".to_string(),
+                ),
+                Status::SignedOut { .. } | Status::Unauthorized => (
+                    IconName::CopilotInit,
+                    Color::Warning,
+                    false,
+                    "Sign in required".to_string(),
+                    "GitHub Copilot: Sign in to GitHub".to_string(),
+                ),
+                Status::Authorized => {
+                    if let Some(notification) = server_notification
+                        && matches!(notification.kind, StatusKind::Error | StatusKind::Warning)
+                    {
+                        let message = notification
+                            .message
+                            .filter(|msg| !msg.trim().is_empty())
+                            .unwrap_or_else(|| "Server warning".to_string());
+                        return (
+                            IconName::CopilotError,
+                            Color::Warning,
+                            false,
+                            message.clone(),
+                            format!("GitHub Copilot: {message}"),
+                        );
+                    }
+                    if is_requesting {
+                        (
+                            IconName::Copilot,
+                            Color::Accent,
+                            true,
+                            "Requesting…".to_string(),
+                            "GitHub Copilot: Requesting inline completion…".to_string(),
+                        )
+                    } else {
+                        (
+                            IconName::Copilot,
+                            Color::Default,
+                            false,
+                            "Ready".to_string(),
+                            "GitHub Copilot: Ready".to_string(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    impl StatusItemView for CopilotStatusButton {
+        fn set_active_pane_item(
+            &mut self,
+            _item: Option<&dyn ItemHandle>,
+            _window: &mut Window,
+            cx: &mut Context<Self>,
+        ) {
+            self.sync_copilot_entity(cx);
+        }
+
+        fn hide_setting(&self, _: &App) -> Option<HideStatusItem> {
+            None
+        }
+    }
+
+    impl Render for CopilotStatusButton {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let (icon_name, color, animate, status_summary, tooltip_text) =
+                self.status_display(cx);
+            let enabled = is_copilot_enabled(cx);
+            let is_authorized = self
+                .copilot
+                .as_ref()
+                .is_some_and(|copilot| copilot.read(cx).is_authenticated());
+            let fs = self.fs.clone();
+            let copilot = self.copilot.clone();
+            let this_entity = cx.entity().downgrade();
+
+            let trigger = IconButton::new("copilot-status-button", icon_name)
+                .icon_size(IconSize::Small)
+                .icon_color(color)
+                .when(animate, |button| {
+                    button.style(ButtonStyle::Tinted(TintColor::Accent))
+                })
+                .toggle_state(self.popover_menu_handle.is_deployed());
+
+            PopoverMenu::new("copilot-status-menu")
+                .trigger_with_tooltip(trigger, Tooltip::text(tooltip_text))
+                .anchor(Anchor::BottomRight)
+                .with_handle(self.popover_menu_handle.clone())
+                .menu(move |window, cx| {
+                    let fs = fs.clone();
+                    let copilot = copilot.clone();
+                    let this_entity = this_entity.clone();
+                    let status_summary = status_summary.clone();
+
+                    Some(ContextMenu::build(window, cx, move |menu, _, _| {
+                        let mut menu = menu
+                            .header(format!("GitHub Copilot — {status_summary}"))
+                            .toggleable_entry(
+                                "Enable GitHub Copilot",
+                                enabled,
+                                IconPosition::Start,
+                                None,
+                                {
+                                    let fs = fs.clone();
+                                    move |_, cx| {
+                                        let next_provider = if enabled {
+                                            EditPredictionProvider::None
+                                        } else {
+                                            EditPredictionProvider::Copilot
+                                        };
+                                        update_settings_file(fs.clone(), cx, move |settings, _| {
+                                            settings
+                                                .project
+                                                .all_languages
+                                                .edit_predictions
+                                                .get_or_insert_default()
+                                                .provider = Some(next_provider);
+                                        });
+                                    }
+                                },
+                            );
+
+                        if enabled && !is_authorized {
+                            menu = menu.entry("Sign in to GitHub", None, {
+                                let copilot = copilot.clone();
+                                let this_entity = this_entity.clone();
+                                move |window, cx| {
+                                    if let Some(copilot) = copilot.clone() {
+                                        copilot_ui::initiate_sign_in(copilot, window, cx);
+                                    } else {
+                                        let app_state = AppState::global(cx);
+                                        if let Some(auth) =
+                                            GlobalCopilotAuth::try_get_or_init(app_state, cx)
+                                        {
+                                            _ = this_entity.update(cx, |this, cx| {
+                                                this.sync_copilot_entity(cx);
+                                            });
+                                            copilot_ui::initiate_sign_in(auth.0, window, cx);
+                                        }
+                                    }
+                                }
+                            });
+                        } else if is_authorized {
+                            menu = menu.entry("Sign out of GitHub", None, {
+                                let copilot = copilot.clone();
+                                move |window, cx| {
+                                    if let Some(copilot) = copilot.clone() {
+                                        copilot_ui::initiate_sign_out(copilot, window, cx);
+                                    } else if let Some(auth) = GlobalCopilotAuth::try_global(cx) {
+                                        copilot_ui::initiate_sign_out(auth.0.clone(), window, cx);
+                                    }
+                                }
+                            });
+                        }
+
+                        menu.separator()
+                            .action("Reinstall Copilot Server", Box::new(Reinstall))
+                            .action(
+                                "Configure GitHub Copilot…",
+                                Box::new(zed_actions::OpenSettings),
+                            )
+                    }))
+                })
+        }
+    }
 }
 
 #[cfg(all(feature = "copilot-inline", not(feature = "ai")))]
-pub use copilot_only::init;
+pub use copilot_only::{CopilotStatusButton, init};

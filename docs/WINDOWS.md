@@ -49,8 +49,8 @@ cmd /c '"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Bu
 - Requires a D3D11-capable GPU with vendor drivers installed (not Microsoft Basic Display Adapter).
 
 ### Integrated Terminal (ConPTY)
-- Uses `alacritty_terminal` backed by Windows **ConPTY** (`conpty.dll`).
-- Supports `powershell.exe`, `pwsh.exe`, `cmd.exe`, and Nushell.
+- Uses `alacritty_terminal` backed by Windows **ConPTY** (`conpty.dll` + `OpenConsole.exe` bundled alongside `akali.exe` by `crates/zed/build.rs`, including under Cargo 1.100's `build-dir` layout).
+- `PtyProcessInfo` is active on Windows (`crates/terminal/src/terminal.rs`), and supports `powershell.exe`, `pwsh.exe`, `cmd.exe`, and Nushell.
 
 ### C / C++ Development (`clangd`)
 - `crates/languages/src/c.rs` (`CLspAdapter`) uses `clangd` from `PATH` if present, or automatically downloads and verifies official `clangd-windows-<version>.zip` releases from `clangd/clangd`.

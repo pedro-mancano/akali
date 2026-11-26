@@ -37,7 +37,10 @@ use std::{
     mem,
     ops::Range,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 use sum_tree::Dimensions;
 use util::{ResultExt, fs::remove_matching};
@@ -241,6 +244,8 @@ pub struct Copilot {
     fs: Arc<dyn Fs>,
     node_runtime: NodeRuntime,
     server: CopilotServer,
+    server_status: Option<request::DidChangeStatusParams>,
+    in_flight_requests: Arc<AtomicUsize>,
     buffers: HashSet<WeakEntity<Buffer>>,
     server_id: LanguageServerId,
     _subscriptions: Vec<Subscription>,
@@ -378,6 +383,8 @@ impl Copilot {
             fs,
             node_runtime,
             server: CopilotServer::Disabled,
+            server_status: None,
+            in_flight_requests: Arc::new(AtomicUsize::new(0)),
             buffers: Default::default(),
             _subscriptions,
         };
@@ -388,6 +395,8 @@ impl Copilot {
             if ai_disabled {
                 // Stop the server if AI is disabled
                 if !matches!(this.server, CopilotServer::Disabled) {
+                    this.server_status = None;
+                    this.in_flight_requests.store(0, Ordering::Release);
                     let shutdown = match mem::replace(&mut this.server, CopilotServer::Disabled) {
                         CopilotServer::Running(server) => {
                             let shutdown_future = server.lsp.shutdown();
@@ -561,6 +570,8 @@ impl Copilot {
                 sign_in_status: SignInStatus::Authorized,
                 registered_buffers: Default::default(),
             }),
+            server_status: None,
+            in_flight_requests: Arc::new(AtomicUsize::new(0)),
             _subscriptions: vec![
                 send_focus_notification,
                 cx.on_app_quit(Self::shutdown_language_server),
@@ -611,6 +622,11 @@ impl Copilot {
                 .on_notification::<DidChangeStatus, _>({
                     let this = this.clone();
                     move |params, cx| {
+                        this.update(cx, |copilot, cx| {
+                            copilot.server_status = Some(params.clone());
+                            cx.notify();
+                        })
+                        .ok();
                         if params.kind == request::StatusKind::Normal {
                             let this = this.clone();
                             cx.spawn(async move |cx| {
@@ -1061,7 +1077,10 @@ impl Copilot {
             .enable_next_edit_suggestions
             .unwrap_or(true);
 
-        cx.background_spawn(async move {
+        self.in_flight_requests.fetch_add(1, Ordering::AcqRel);
+        cx.notify();
+        let in_flight_requests = self.in_flight_requests.clone();
+        let background_task = cx.background_spawn(async move {
             let (version, snapshot) = pending_snapshot.await?;
             let lsp_position = point_to_lsp(position.to_point_utf16(&snapshot));
 
@@ -1173,6 +1192,33 @@ impl Copilot {
             }
 
             Ok(Vec::new())
+        });
+
+        cx.spawn(async move |this, cx| {
+            struct InFlightRequestGuard {
+                in_flight_requests: Arc<AtomicUsize>,
+                copilot: WeakEntity<Copilot>,
+                cx: AsyncApp,
+            }
+
+            impl Drop for InFlightRequestGuard {
+                fn drop(&mut self) {
+                    self.in_flight_requests.fetch_sub(1, Ordering::AcqRel);
+                    let copilot = self.copilot.clone();
+                    self.cx
+                        .spawn(async move |cx| {
+                            copilot.update(cx, |_, cx| cx.notify()).ok();
+                        })
+                        .detach();
+                }
+            }
+
+            let _guard = InFlightRequestGuard {
+                in_flight_requests,
+                copilot: this,
+                cx: cx.clone(),
+            };
+            background_task.await
         })
     }
 
@@ -1208,6 +1254,18 @@ impl Copilot {
         } else {
             Task::ready(Ok(()))
         }
+    }
+
+    pub fn is_requesting(&self) -> bool {
+        self.in_flight_requests.load(Ordering::Acquire) > 0
+            || self
+                .server_status
+                .as_ref()
+                .is_some_and(|status| status.busy)
+    }
+
+    pub fn server_status_notification(&self) -> Option<&request::DidChangeStatusParams> {
+        self.server_status.as_ref()
     }
 
     pub fn status(&self) -> Status {
@@ -1431,6 +1489,8 @@ mod tests {
             fs: FakeFs::new(cx.background_executor().clone()),
             node_runtime: NodeRuntime::unavailable(),
             server: CopilotServer::Disabled,
+            server_status: None,
+            in_flight_requests: Arc::new(AtomicUsize::new(0)),
             buffers: Default::default(),
             _subscriptions: vec![],
         });
@@ -1777,6 +1837,8 @@ mod tests {
             fs: FakeFs::new(cx.background_executor().clone()),
             node_runtime: NodeRuntime::unavailable(),
             server: CopilotServer::Disabled,
+            server_status: None,
+            in_flight_requests: Arc::new(AtomicUsize::new(0)),
             buffers: Default::default(),
             _subscriptions: vec![],
         });

@@ -614,6 +614,14 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
             });
             ui
         };
+        #[cfg(all(feature = "copilot-inline", not(feature = "ai")))]
+        let copilot_status_button = cx.new(|cx| {
+            edit_prediction_registry::CopilotStatusButton::new(
+                app_state.fs.clone(),
+                workspace.project().clone(),
+                cx,
+            )
+        });
 
         let search_button = cx.new(|_| search::search_status_button::SearchButton::new());
         let diagnostic_summary =
@@ -657,6 +665,8 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
             status_bar.add_left_item(activity_indicator, window, cx);
             #[cfg(feature = "ai")]
             status_bar.add_right_item(edit_prediction_ui, window, cx);
+            #[cfg(all(feature = "copilot-inline", not(feature = "ai")))]
+            status_bar.add_right_item(copilot_status_button, window, cx);
             status_bar.add_right_item(active_buffer_encoding, window, cx);
             status_bar.add_right_item(active_buffer_language, window, cx);
             status_bar.add_right_item(active_toolchain_language, window, cx);

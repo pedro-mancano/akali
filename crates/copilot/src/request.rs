@@ -70,11 +70,13 @@ impl lsp::request::Request for SignOut {
 
 pub enum DidChangeStatus {}
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DidChangeStatusParams {
     #[serde(default)]
     pub message: Option<String>,
     pub kind: StatusKind,
+    #[serde(default)]
+    pub busy: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

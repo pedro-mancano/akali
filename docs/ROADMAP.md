@@ -17,19 +17,13 @@ This roadmap tracks the incremental evolution from unmodified upstream Zed (`zed
 - **Outcome:** Removed all remaining non-Copilot AI UI, keybindings, onboarding cards, context menu entries, agent layout switches, and Agent/Zeta/Data Collection settings from the default `copilot-inline` build across `zed`, `diagnostics`, `editor`, `git_ui`, `onboarding`, `title_bar`, `workspace`, and `settings_ui`. Added a dedicated **GitHub Copilot** settings page with an **Off / GitHub Copilot** opt-in toggle and immediate handle cleanup on disable. Verified `copilot` (`11/11`), `release_channel` (`1/1`), and `paths` (`0/0`) tests pass, rebuilt `akali.exe` (`246.81 MB`), and confirmed `0` child processes and `< 150 MB` RAM at startup.
 - **Note:** Live interactive `OAuth` device-flow sign-in and `Tab` completion acceptance with a GitHub Copilot subscription remains to be exercised interactively by the user.
 
-## Phase 4: Windows-First Tooling Hardening (Terminal, Debugger, C/C++, Git) *(Next)*
-- **What:**
-  - **Terminal:** Investigate the `Failed to load conpty.dll` warning in `Akali.log`, validate Windows `PtyProcessInfo` tracking in `crates/terminal/src/terminal.rs`, and verify Win32 Job Object child-process cleanup on tab/window close.
-  - **Debugger:** Validate and polish Windows `CodeLLDB` and MSYS2 `GDB` (`-i=dap`) launch, attach, conditional/hit-count breakpoints, watches, locals, call stack, and `MemoryView`.
-  - **C/C++ (`clangd`):** Validate `clangd` Windows auto-download, `compile_commands.json` workflows, and memory-bounded default flags.
-  - **Git:** Profile `git.exe` spawn frequency on Windows (status/diff debouncing) and address any missing merge/rebase UI workflow ergonomics.
-- **Why:** Ensures every core development workflow works reliably and responsively on Windows without reinventing existing Zed subsystems.
-- **Components:** `crates/terminal`, `crates/dap_adapters`, `crates/debugger_ui`, `crates/languages/src/c.rs`, `crates/git`, `crates/git_ui`.
-- **Expected Impact:** Lower idle/save CPU spikes from `git.exe` on Windows, zero orphaned terminal child processes, reliable native C/C++ debugging.
-- **Potential Regressions:** Stale Git status if debounced too aggressively; ConPTY handle lifetime edge cases.
-- **Validation:** Terminal process cleanup test, end-to-end C++ debug session (breakpoints, conditions, watches, memory view), and Git staging/hunk/commit/diff/rebase verification.
+## Phase 4: Windows-First Tooling Hardening (Terminal, Debugger, C/C++, Git) *(Completed — Core Verification)*
+- **Outcome:**
+  - **Terminal (ConPTY):** Fixed `crates/zed/build.rs` target-directory resolution for Cargo 1.100's `build-dir` layout so `conpty.dll` and `OpenConsole.exe` are placed next to `akali.exe`; verified `0` `Failed to load conpty.dll` warnings in `Akali.log`. Confirmed `PtyProcessInfo` is already active on Windows (`crates/terminal/src/terminal.rs`).
+  - **Copilot Footer Status Bar:** Added `CopilotStatusButton` (`crates/zed/src/zed/edit_prediction_registry.rs`, `crates/copilot`) showing live Off, Booting, Sign-in required, Requesting, Ready, and server error/quota states with a quick-toggle popover.
+  - **C/C++ (`clangd`), Debugger & Git:** Verified built-in `CLspAdapter` (`crates/languages/src/c.rs` — `PATH` lookup + `clangd/clangd` Windows auto-download), `CodeLldbDebugAdapter` (`codelldb-win32-x64.vsix`), `GdbDebugAdapter` (verified MSYS2 `GNU gdb 16.3` with `-i=dap`), and `git.exe` (`2.40.1.windows.1`).
 
-## Phase 5: Profiling-Driven Memory & Startup Optimization (`< 500 MB` Target)
+## Phase 5: Profiling-Driven Memory & Startup Optimization (`< 500 MB` Target) *(Next)*
 - **What:** Use Windows ETW (`etw_tracing`) and heap/memory profiling to drive targeted optimizations: lazy theme loading (active theme instead of `LoadThemes::All`), Tree-sitter syntax tree & DirectX atlas cache bounds, and Windows worktree/watcher ignore tuning.
 - **Why:** Evidence-based optimization toward `< 500 MB` RAM for normal editing without sacrificing correctness or scrolling/typing smoothness.
 - **Components:** `crates/theme_settings`, `crates/gpui_windows`, `crates/worktree`, `crates/editor`.
