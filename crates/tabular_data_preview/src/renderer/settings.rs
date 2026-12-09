@@ -104,6 +104,32 @@ pub(crate) fn settings_popover_menu(view_entity: Entity<TableView>) -> PopoverMe
                         |settings| settings.multiline_cells_enabled = !settings.multiline_cells_enabled,
                     );
 
+                    let menu = menu.separator().header("Appearance");
+                    let menu = toggle_entry(
+                        menu,
+                        "Alternating Row Colors",
+                        Some("Shade every other row for easier horizontal scanning."),
+                        settings.zebra_striping,
+                        &view_entity,
+                        |settings| settings.zebra_striping = !settings.zebra_striping,
+                    );
+                    let menu = toggle_entry(
+                        menu,
+                        "Rainbow Column Headers",
+                        Some("Accent each column header with a distinct palette color."),
+                        settings.rainbow_columns,
+                        &view_entity,
+                        |settings| settings.rainbow_columns = !settings.rainbow_columns,
+                    );
+                    let menu = toggle_entry(
+                        menu,
+                        "Colorize Cell Text",
+                        Some("Tint cell values using each column's rainbow color."),
+                        settings.colorize_cells,
+                        &view_entity,
+                        |settings| settings.colorize_cells = !settings.colorize_cells,
+                    );
+
                     #[cfg(feature = "dev-tools")]
                     let menu = append_dev_only_entries(menu, &view_entity, &settings);
 

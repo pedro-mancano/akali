@@ -497,22 +497,22 @@ mod copilot_only {
     use client::{Client, UserStore};
     use collections::HashMap;
     use copilot::{
-        Copilot, CopilotEditPredictionDelegate, GlobalCopilotAuth, Reinstall, Status,
+        Copilot, CopilotEditPredictionDelegate, GlobalCopilotAuth, Reinstall, Restart, Status,
         request::StatusKind,
     };
     use editor::{EditPredictionRequestTrigger, Editor};
     use fs::Fs;
     use gpui::{
-        Anchor, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, IntoElement,
-        Render, Subscription, WeakEntity, Window,
+        Action as _, Anchor, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
+        Focusable as _, Global, IntoElement, Render, Subscription, WeakEntity, Window,
     };
     use language::language_settings::{EditPredictionProvider, all_language_settings};
     use project::{DisableAiSettings, Project};
     use settings::{Settings, SettingsStore, update_settings_file};
     use std::{cell::RefCell, rc::Rc, sync::Arc};
     use ui::{
-        ButtonStyle, Color, ContextMenu, IconButton, IconName, IconSize, PopoverMenu,
-        PopoverMenuHandle, TintColor, Tooltip, prelude::*,
+        ButtonStyle, Color, ContextMenu, ContextMenuEntry, IconButton, IconName, IconSize,
+        PopoverMenu, PopoverMenuHandle, TintColor, Tooltip, prelude::*,
     };
     use workspace::{AppState, HideStatusItem, StatusItemView, Workspace, item::ItemHandle};
 
@@ -557,11 +557,20 @@ mod copilot_only {
         cx.observe_new({
             let registry = registry.clone();
             move |workspace: &mut Workspace, _window, _cx| {
-                let registry = registry.clone();
+                let registry_for_reinstall = registry.clone();
                 workspace.register_action(move |workspace, _: &Reinstall, window, cx| {
                     let project = workspace.project().clone();
-                    if let Some(copilot) = get_or_start_copilot(&registry, &project, cx) {
+                    if let Some(copilot) = get_or_start_copilot(&registry_for_reinstall, &project, cx)
+                    {
                         copilot_ui::reinstall_and_sign_in(copilot, window, cx);
+                    }
+                });
+                let registry_for_restart = registry.clone();
+                workspace.register_action(move |workspace, _: &Restart, _window, cx| {
+                    let project = workspace.project().clone();
+                    if let Some(copilot) = get_or_start_copilot(&registry_for_restart, &project, cx)
+                    {
+                        copilot.update(cx, |copilot, cx| copilot.restart(cx));
                     }
                 });
             }
@@ -695,6 +704,9 @@ mod copilot_only {
         project: Entity<Project>,
         copilot: Option<Entity<Copilot>>,
         _copilot_subscription: Option<Subscription>,
+        editor_focus_handle: Option<FocusHandle>,
+        editor_show_predictions: bool,
+        _editor_subscription: Option<Subscription>,
         popover_menu_handle: PopoverMenuHandle<ContextMenu>,
         _subscriptions: Vec<Subscription>,
     }
@@ -719,11 +731,21 @@ mod copilot_only {
                 project,
                 copilot: None,
                 _copilot_subscription: None,
+                editor_focus_handle: None,
+                editor_show_predictions: true,
+                _editor_subscription: None,
                 popover_menu_handle: PopoverMenuHandle::default(),
                 _subscriptions: subscriptions,
             };
             button.sync_copilot_entity(cx);
             button
+        }
+
+        fn update_active_editor(&mut self, editor: Entity<Editor>, cx: &mut Context<Self>) {
+            let editor_ref = editor.read(cx);
+            self.editor_show_predictions = editor_ref.edit_predictions_enabled();
+            self.editor_focus_handle = Some(editor_ref.focus_handle(cx));
+            cx.notify();
         }
 
         fn sync_copilot_entity(&mut self, cx: &mut Context<Self>) {
@@ -753,6 +775,26 @@ mod copilot_only {
                     false,
                     "Off".to_string(),
                     "GitHub Copilot: Off".to_string(),
+                );
+            }
+
+            if !all_language_settings(None, cx).show_edit_predictions(None, cx) {
+                return (
+                    IconName::CopilotDisabled,
+                    Color::Muted,
+                    false,
+                    "Paused".to_string(),
+                    "GitHub Copilot: Paused (All Files)".to_string(),
+                );
+            }
+
+            if self.editor_focus_handle.is_some() && !self.editor_show_predictions {
+                return (
+                    IconName::CopilotDisabled,
+                    Color::Muted,
+                    false,
+                    "Paused (This Buffer)".to_string(),
+                    "GitHub Copilot: Paused for this buffer".to_string(),
                 );
             }
 
@@ -848,11 +890,21 @@ mod copilot_only {
     impl StatusItemView for CopilotStatusButton {
         fn set_active_pane_item(
             &mut self,
-            _item: Option<&dyn ItemHandle>,
+            item: Option<&dyn ItemHandle>,
             _window: &mut Window,
             cx: &mut Context<Self>,
         ) {
             self.sync_copilot_entity(cx);
+            if let Some(editor) = item.and_then(|item| item.act_as::<Editor>(cx)) {
+                self._editor_subscription =
+                    Some(cx.observe(&editor, Self::update_active_editor));
+                self.update_active_editor(editor, cx);
+            } else {
+                self.editor_focus_handle = None;
+                self.editor_show_predictions = true;
+                self._editor_subscription = None;
+                cx.notify();
+            }
         }
 
         fn hide_setting(&self, _: &App) -> Option<HideStatusItem> {
@@ -865,6 +917,15 @@ mod copilot_only {
             let (icon_name, color, animate, status_summary, tooltip_text) =
                 self.status_display(cx);
             let enabled = is_copilot_enabled(cx);
+            let all_settings = all_language_settings(None, cx);
+            let globally_enabled = all_settings.show_edit_predictions(None, cx);
+            let nes_enabled = all_settings
+                .edit_predictions
+                .copilot
+                .enable_next_edit_suggestions
+                .unwrap_or(true);
+            let editor_show_predictions = self.editor_show_predictions;
+            let editor_focus_handle = self.editor_focus_handle.clone();
             let is_authorized = self
                 .copilot
                 .as_ref()
@@ -890,66 +951,159 @@ mod copilot_only {
                     let copilot = copilot.clone();
                     let this_entity = this_entity.clone();
                     let status_summary = status_summary.clone();
+                    let editor_focus_handle = editor_focus_handle.clone();
 
                     Some(ContextMenu::build(window, cx, move |menu, _, _| {
-                        let mut menu = menu
-                            .header(format!("GitHub Copilot — {status_summary}"))
-                            .toggleable_entry(
-                                "Enable GitHub Copilot",
-                                enabled,
+                        let mut menu = menu.header(format!("GitHub Copilot — {status_summary}"));
+
+                        if enabled {
+                            menu = menu.item(
+                                ContextMenuEntry::new("Show Predictions (All Files)")
+                                    .toggleable(IconPosition::Start, globally_enabled)
+                                    .action(workspace::ToggleEditPrediction.boxed_clone())
+                                    .handler(|window, cx| {
+                                        window.dispatch_action(
+                                            workspace::ToggleEditPrediction.boxed_clone(),
+                                            cx,
+                                        );
+                                    }),
+                            );
+
+                            if let Some(editor_focus_handle) = editor_focus_handle.clone() {
+                                menu = menu.item(
+                                    ContextMenuEntry::new("Show Predictions (This Buffer)")
+                                        .toggleable(IconPosition::Start, editor_show_predictions)
+                                        .disabled(!globally_enabled)
+                                        .action(Box::new(editor::actions::ToggleEditPrediction))
+                                        .handler(move |window, cx| {
+                                            editor_focus_handle.dispatch_action(
+                                                &editor::actions::ToggleEditPrediction,
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                );
+                            }
+
+                            menu = menu.toggleable_entry(
+                                "Next Edit Suggestions (NES)",
+                                nes_enabled,
                                 IconPosition::Start,
                                 None,
                                 {
                                     let fs = fs.clone();
                                     move |_, cx| {
-                                        let next_provider = if enabled {
-                                            EditPredictionProvider::None
-                                        } else {
-                                            EditPredictionProvider::Copilot
-                                        };
                                         update_settings_file(fs.clone(), cx, move |settings, _| {
                                             settings
                                                 .project
                                                 .all_languages
                                                 .edit_predictions
                                                 .get_or_insert_default()
-                                                .provider = Some(next_provider);
+                                                .copilot
+                                                .get_or_insert_default()
+                                                .enable_next_edit_suggestions =
+                                                Some(!nes_enabled);
                                         });
                                     }
                                 },
                             );
 
-                        if enabled && !is_authorized {
-                            menu = menu.entry("Sign in to GitHub", None, {
-                                let copilot = copilot.clone();
-                                let this_entity = this_entity.clone();
-                                move |window, cx| {
-                                    if let Some(copilot) = copilot.clone() {
-                                        copilot_ui::initiate_sign_in(copilot, window, cx);
-                                    } else {
-                                        let app_state = AppState::global(cx);
-                                        if let Some(auth) =
-                                            GlobalCopilotAuth::try_get_or_init(app_state, cx)
-                                        {
-                                            _ = this_entity.update(cx, |this, cx| {
-                                                this.sync_copilot_entity(cx);
-                                            });
-                                            copilot_ui::initiate_sign_in(auth.0, window, cx);
+                            menu = menu.separator();
+
+                            if !is_authorized {
+                                menu = menu.entry("Sign in to GitHub", None, {
+                                    let copilot = copilot.clone();
+                                    let this_entity = this_entity.clone();
+                                    move |window, cx| {
+                                        if let Some(copilot) = copilot.clone() {
+                                            copilot_ui::initiate_sign_in(copilot, window, cx);
+                                        } else {
+                                            let app_state = AppState::global(cx);
+                                            if let Some(auth) =
+                                                GlobalCopilotAuth::try_get_or_init(app_state, cx)
+                                            {
+                                                _ = this_entity.update(cx, |this, cx| {
+                                                    this.sync_copilot_entity(cx);
+                                                });
+                                                copilot_ui::initiate_sign_in(auth.0, window, cx);
+                                            }
                                         }
                                     }
-                                }
-                            });
-                        } else if is_authorized {
-                            menu = menu.entry("Sign out of GitHub", None, {
-                                let copilot = copilot.clone();
-                                move |window, cx| {
-                                    if let Some(copilot) = copilot.clone() {
-                                        copilot_ui::initiate_sign_out(copilot, window, cx);
-                                    } else if let Some(auth) = GlobalCopilotAuth::try_global(cx) {
-                                        copilot_ui::initiate_sign_out(auth.0.clone(), window, cx);
+                                });
+                            } else {
+                                menu = menu.entry("Sign out of GitHub", None, {
+                                    let copilot = copilot.clone();
+                                    move |window, cx| {
+                                        if let Some(copilot) = copilot.clone() {
+                                            copilot_ui::initiate_sign_out(copilot, window, cx);
+                                        } else if let Some(auth) = GlobalCopilotAuth::try_global(cx)
+                                        {
+                                            copilot_ui::initiate_sign_out(
+                                                auth.0.clone(),
+                                                window,
+                                                cx,
+                                            );
+                                        }
                                     }
-                                }
-                            });
+                                });
+                            }
+
+                            menu = menu
+                                .action("Restart Copilot Server", Box::new(Restart))
+                                .entry("Stop Copilot Server", None, {
+                                    let fs = fs.clone();
+                                    move |_, cx| {
+                                        update_settings_file(fs.clone(), cx, move |settings, _| {
+                                            settings
+                                                .project
+                                                .all_languages
+                                                .edit_predictions
+                                                .get_or_insert_default()
+                                                .provider = Some(EditPredictionProvider::None);
+                                        });
+                                    }
+                                });
+                        } else {
+                            menu = menu
+                                .entry("Enable GitHub Copilot", None, {
+                                    let fs = fs.clone();
+                                    move |_, cx| {
+                                        update_settings_file(fs.clone(), cx, move |settings, _| {
+                                            settings
+                                                .project
+                                                .all_languages
+                                                .edit_predictions
+                                                .get_or_insert_default()
+                                                .provider = Some(EditPredictionProvider::Copilot);
+                                        });
+                                    }
+                                })
+                                .toggleable_entry(
+                                    "Next Edit Suggestions (NES)",
+                                    nes_enabled,
+                                    IconPosition::Start,
+                                    None,
+                                    {
+                                        let fs = fs.clone();
+                                        move |_, cx| {
+                                            update_settings_file(
+                                                fs.clone(),
+                                                cx,
+                                                move |settings, _| {
+                                                    settings
+                                                        .project
+                                                        .all_languages
+                                                        .edit_predictions
+                                                        .get_or_insert_default()
+                                                        .copilot
+                                                        .get_or_insert_default()
+                                                        .enable_next_edit_suggestions =
+                                                        Some(!nes_enabled);
+                                                },
+                                            );
+                                        }
+                                    },
+                                );
                         }
 
                         menu.separator()

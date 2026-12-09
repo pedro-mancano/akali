@@ -53,14 +53,43 @@ impl TabularFormat {
     }
 
     fn parse(self, buffer_snapshot: &BufferSnapshot) -> anyhow::Result<TableLikeContent> {
-        let delimiter = match self {
-            Self::Csv => ',',
-            Self::Tsv => '\t',
-            Self::Psv => '|',
-            Self::Ssv => ';',
-            Self::JsonLines => return from_json_lines(buffer_snapshot),
-        };
-        Ok(from_buffer_with_delimiter(buffer_snapshot, delimiter))
+        let text = buffer_snapshot.text();
+        match self.delimiter_for_text(&text) {
+            Some(delimiter) => Ok(from_buffer_with_delimiter(buffer_snapshot, delimiter)),
+            None => from_json_lines(buffer_snapshot),
+        }
+    }
+
+    pub(crate) fn delimiter_for_text(self, text: &str) -> Option<char> {
+        match self {
+            Self::Csv => Some(detect_csv_delimiter(text)),
+            Self::Tsv => Some('\t'),
+            Self::Psv => Some('|'),
+            Self::Ssv => Some(';'),
+            Self::JsonLines => None,
+        }
+    }
+}
+
+pub(crate) fn detect_csv_delimiter(text: &str) -> char {
+    let Some(first_non_empty) = text.lines().find(|line| !line.trim().is_empty()) else {
+        return ',';
+    };
+    let mut in_quotes = false;
+    let mut comma_count = 0usize;
+    let mut semicolon_count = 0usize;
+    for ch in first_non_empty.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            ',' if !in_quotes => comma_count += 1,
+            ';' if !in_quotes => semicolon_count += 1,
+            _ => {}
+        }
+    }
+    if comma_count == 0 && semicolon_count > 0 {
+        ';'
+    } else {
+        ','
     }
 }
 
@@ -313,7 +342,7 @@ pub fn from_buffer_with_delimiter(
 }
 
 /// Parse delimited text and track byte positions for each cell
-fn parse_delimited_text_with_positions(
+pub(crate) fn parse_delimited_text_with_positions(
     text: &str,
     delimiter: char,
 ) -> (

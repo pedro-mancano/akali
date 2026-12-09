@@ -39,6 +39,7 @@ const MAX_CODE_ACTION_MENU_LINES: u32 = 16;
 
 pub struct QuickActionBar {
     _inlay_hints_enabled_subscription: Option<Subscription>,
+    _rainbow_csv_subscription: Option<Subscription>,
     #[cfg(feature = "ai")]
     _ai_settings_subscription: Subscription,
     active_item: Option<Box<dyn ItemHandle>>,
@@ -73,8 +74,12 @@ impl QuickActionBar {
             })
         };
 
+        let rainbow_csv_subscription = tabular_data_preview::observe_rainbow_csv(cx)
+            .map(|registry| cx.observe(&registry, |_, _, cx| cx.notify()));
+
         let mut this = Self {
             _inlay_hints_enabled_subscription: None,
+            _rainbow_csv_subscription: rainbow_csv_subscription,
             #[cfg(feature = "ai")]
             _ai_settings_subscription: ai_settings_subscription,
             active_item: None,
@@ -726,6 +731,7 @@ impl Render for QuickActionBar {
             bar = bar.children(self.render_repl_menu(cx));
         }
         let bar = bar
+            .children(self.render_rainbow_csv_controls(cx))
             .children(self.render_preview_button(cx))
             .children(search_button);
         #[cfg(feature = "ai")]

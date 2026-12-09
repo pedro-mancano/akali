@@ -1,6 +1,6 @@
 //! Table Cell Rendering
 
-use gpui::{AnyElement, ClipboardItem, ElementId, MouseButton, StatefulInteractiveElement};
+use gpui::{AnyElement, ClipboardItem, ElementId, Hsla, MouseButton, StatefulInteractiveElement};
 use ui::{Color, Divider, Label, LabelSize, SharedString, Tooltip, div, prelude::*};
 
 use crate::{TableView, settings::VerticalAlignment, types::DisplayCellId};
@@ -36,11 +36,18 @@ impl TableView {
         display_cell_id: DisplayCellId,
         cell_content: SharedString,
         vertical_alignment: VerticalAlignment,
+        text_color: Option<Hsla>,
         cx: &Context<TableView>,
     ) -> AnyElement {
-        create_table_cell(display_cell_id, cell_content, vertical_alignment, cx)
-            // Mouse events handlers will be here
-            .into_any_element()
+        create_table_cell(
+            display_cell_id,
+            cell_content,
+            vertical_alignment,
+            text_color,
+            cx,
+        )
+        // Mouse events handlers will be here
+        .into_any_element()
     }
 }
 
@@ -49,6 +56,7 @@ fn create_table_cell(
     display_cell_id: DisplayCellId,
     cell_content: SharedString,
     vertical_alignment: VerticalAlignment,
+    text_color: Option<Hsla>,
     cx: &Context<'_, TableView>,
 ) -> gpui::Stateful<Div> {
     let cell = div()
@@ -58,12 +66,13 @@ fn create_table_cell(
         ))
         .flex()
         .h_full()
-        .px_1()
+        .px_2()
         .border_color(cx.theme().colors().border_variant)
         .map(|div| match vertical_alignment {
             VerticalAlignment::Top => div.items_start(),
             VerticalAlignment::Center => div.items_center(),
         })
+        .when_some(text_color, |div, color| div.text_color(color))
         .font_buffer(cx);
     with_copy_on_right_click(cell, cell_content.clone(), "Right click to copy content")
         .child(div().child(cell_content))

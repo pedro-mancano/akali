@@ -3,7 +3,7 @@ use gpui::{AnyElement, Entity, Modifiers};
 use markdown_preview::markdown_preview_view::MarkdownPreviewView;
 use svg_preview::svg_preview_view::SvgPreviewView;
 use tabular_data_preview::TabularDataPreviewPane;
-use ui::{Tooltip, prelude::*, text_for_keystroke};
+use ui::{ButtonStyle, Color, Label, LabelSize, TintColor, Tooltip, prelude::*, text_for_keystroke};
 
 use super::QuickActionBar;
 
@@ -14,6 +14,70 @@ enum PreviewTarget {
 }
 
 impl QuickActionBar {
+    pub fn render_rainbow_csv_controls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let active_item = self.active_item.as_ref()?;
+        let editor = active_item.act_as::<Editor>(cx)?;
+        if !tabular_data_preview::is_delimited_file(&editor, cx) {
+            return None;
+        }
+
+        let rainbow_enabled = tabular_data_preview::is_rainbow_csv_enabled(&editor, cx);
+        let active_col = tabular_data_preview::active_csv_column(&editor, cx);
+
+        let toggle_button = IconButton::new("toggle-rainbow-csv", IconName::Sparkle)
+            .icon_size(IconSize::Small)
+            .style(if rainbow_enabled {
+                ButtonStyle::Tinted(TintColor::Accent)
+            } else {
+                ButtonStyle::Subtle
+            })
+            .toggle_state(rainbow_enabled)
+            .tooltip(|_window, cx| {
+                Tooltip::for_action(
+                    "Toggle Rainbow CSV",
+                    &tabular_data_preview::ToggleRainbowCsv,
+                    cx,
+                )
+            })
+            .on_click(cx.listener({
+                let editor = editor.clone();
+                move |_, _, _, cx| {
+                    tabular_data_preview::toggle_rainbow_csv(editor.clone(), cx);
+                    cx.notify();
+                }
+            }));
+
+        Some(
+            h_flex()
+                .items_center()
+                .gap_1()
+                .when(rainbow_enabled, |row| {
+                    row.when_some(active_col, |row, (col_idx, col_name)| {
+                        let accent = cx.theme().accents().color_for_index(col_idx as u32);
+                        row.child(
+                            div()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_sm()
+                                .bg(accent.opacity(0.12))
+                                .border_1()
+                                .border_color(accent.opacity(0.35))
+                                .max_w(px(180.))
+                                .overflow_hidden()
+                                .child(
+                                    Label::new(format!("Col {}: {col_name}", col_idx + 1))
+                                        .size(LabelSize::XSmall)
+                                        .color(Color::Custom(accent))
+                                        .single_line(),
+                                ),
+                        )
+                    })
+                })
+                .child(toggle_button)
+                .into_any_element(),
+        )
+    }
+
     pub fn render_preview_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         // Resolve against this toolbar's own pane item rather than the
         // workspace's focused item, so each pane's button reflects and
@@ -37,20 +101,23 @@ impl QuickActionBar {
             return None;
         };
 
-        let (button_id, tooltip_text, open_action_for_tooltip) = match &preview_target {
+        let (button_id, icon_name, tooltip_text, open_action_for_tooltip) = match &preview_target {
             PreviewTarget::Markdown(_) => (
                 "toggle-markdown-preview",
+                IconName::Eye,
                 "Preview Markdown",
                 &markdown_preview::OpenPreview as &dyn gpui::Action,
             ),
             PreviewTarget::Svg(_) => (
                 "toggle-svg-preview",
+                IconName::Eye,
                 "Preview SVG",
                 &svg_preview::OpenPreview as &dyn gpui::Action,
             ),
             PreviewTarget::TabularData(_) => (
                 "toggle-tabular-preview",
-                "Preview Tabular Data",
+                IconName::Table,
+                "Open Table View",
                 &tabular_data_preview::OpenPreview as &dyn gpui::Action,
             ),
         };
@@ -61,7 +128,7 @@ impl QuickActionBar {
             ..Default::default()
         };
 
-        let button = IconButton::new(button_id, IconName::Eye)
+        let button = IconButton::new(button_id, icon_name)
             .icon_size(IconSize::Small)
             .style(ButtonStyle::Subtle)
             .tooltip(move |_window, cx| {

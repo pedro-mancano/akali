@@ -35,7 +35,7 @@ pub enum FilterSortOrder {
     CountThenAlpha,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct TableViewSettings {
     pub(crate) rendering_with: RowRenderMechanism,
     pub(crate) vertical_alignment: VerticalAlignment,
@@ -45,6 +45,27 @@ pub(crate) struct TableViewSettings {
     #[cfg(feature = "dev-tools")]
     pub(crate) show_perf_metrics_overlay: bool,
     pub(crate) multiline_cells_enabled: bool,
+    pub(crate) zebra_striping: bool,
+    pub(crate) rainbow_columns: bool,
+    pub(crate) colorize_cells: bool,
+}
+
+impl Default for TableViewSettings {
+    fn default() -> Self {
+        Self {
+            rendering_with: RowRenderMechanism::default(),
+            vertical_alignment: VerticalAlignment::default(),
+            numbering_type: RowIdentifiers::default(),
+            filter_sort_order: FilterSortOrder::default(),
+            show_debug_info: false,
+            #[cfg(feature = "dev-tools")]
+            show_perf_metrics_overlay: false,
+            multiline_cells_enabled: false,
+            zebra_striping: true,
+            rainbow_columns: true,
+            colorize_cells: false,
+        }
+    }
 }
 
 impl TableViewSettings {

@@ -8,9 +8,14 @@ use workspace::{Item, Pane, Workspace};
 
 use crate::parser::EditorState;
 
+pub use crate::rainbow_csv::{
+    active_csv_column, is_delimited_file, is_rainbow_csv_enabled, observe_rainbow_csv,
+    toggle_rainbow_csv,
+};
 pub use crate::table_view::{CellSelection, PerformanceMetrics, TableView};
 
 mod parser;
+mod rainbow_csv;
 mod renderer;
 mod settings;
 mod table_data_engine;
@@ -19,7 +24,7 @@ pub mod types;
 
 actions!(
     tabular_data,
-    [OpenPreview, OpenPreviewToTheSide, ClearSelection]
+    [OpenPreview, OpenPreviewToTheSide, ClearSelection, ToggleRainbowCsv]
 );
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, JsonSchema)]
@@ -77,6 +82,7 @@ pub struct TabularDataPreviewPane {
 }
 
 pub fn init(cx: &mut App) {
+    rainbow_csv::init(cx);
     cx.observe_new(|workspace: &mut Workspace, _, _| {
         TabularDataPreviewPane::register(workspace);
     })
@@ -104,6 +110,15 @@ impl TabularDataPreviewPane {
                     }
                 },
             ))
+            .on_action(cx.listener(|workspace, _: &ToggleRainbowCsv, _window, cx| {
+                if let Some(editor) = workspace
+                    .active_item(cx)
+                    .and_then(|item| item.act_as::<Editor>(cx))
+                    && is_delimited_file(&editor, cx)
+                {
+                    toggle_rainbow_csv(editor, cx);
+                }
+            }))
         });
     }
 
@@ -554,6 +569,78 @@ mod tests {
         }
         .await;
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn test_detect_csv_delimiter() {
+        assert_eq!(parser::detect_csv_delimiter("a,b,c\n1,2,3\n"), ',');
+        assert_eq!(parser::detect_csv_delimiter("a;b;c\n1;2;3\n"), ';');
+        assert_eq!(
+            parser::detect_csv_delimiter("\"a;b\",c\n\"1;2\",3\n"),
+            ','
+        );
+        assert_eq!(parser::detect_csv_delimiter("\n\nid;name\n1;Ada\n"), ';');
+    }
+
+    #[gpui::test]
+    async fn test_rainbow_csv_highlights_and_toggle(cx: &mut TestAppContext) {
+        init_test(cx);
+        cx.update(|cx| {
+            theme::init(theme::LoadThemes::JustBase, cx);
+            rainbow_csv::init(cx);
+        });
+
+        let fs = FakeFs::new(cx.executor());
+        fs.insert_tree(
+            path!("/project"),
+            json!({ "people.csv": "id,name,role\n1,Ada,Engineer\n2,Grace,Admiral\n" }),
+        )
+        .await;
+        let project = Project::test(fs, [Path::new(path!("/project"))], cx).await;
+        let buffer = project
+            .update(cx, |project, cx| {
+                project.open_local_buffer(path!("/project/people.csv"), cx)
+            })
+            .await
+            .unwrap();
+        let (editor, cx) =
+            cx.add_window_view(|window, cx| Editor::for_buffer(buffer, Some(project), window, cx));
+
+        cx.run_until_parked();
+
+        editor.read_with(cx, |editor, cx| {
+            let has_rainbow = (0..3).any(|idx| {
+                editor
+                    .text_highlights(editor::HighlightKey::RainbowCsv(idx), cx)
+                    .is_some()
+            });
+            assert!(
+                has_rainbow,
+                "expected RainbowCsv text highlights on CSV editor"
+            );
+        });
+        cx.update(|_, cx| {
+            assert!(is_rainbow_csv_enabled(&editor, cx));
+            assert_eq!(
+                active_csv_column(&editor, cx),
+                Some((0, SharedString::from("id")))
+            );
+            toggle_rainbow_csv(editor.clone(), cx);
+            assert!(!is_rainbow_csv_enabled(&editor, cx));
+            assert_eq!(active_csv_column(&editor, cx), None);
+        });
+
+        editor.read_with(cx, |editor, cx| {
+            let has_rainbow = (0..3).any(|idx| {
+                editor
+                    .text_highlights(editor::HighlightKey::RainbowCsv(idx), cx)
+                    .is_some()
+            });
+            assert!(
+                !has_rainbow,
+                "expected RainbowCsv text highlights to be cleared after toggle off"
+            );
+        });
     }
 
     fn init_test(cx: &mut TestAppContext) {

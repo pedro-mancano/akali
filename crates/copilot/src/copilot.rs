@@ -54,6 +54,8 @@ actions!(
         /// Reinstalls the Copilot Edit Predictions language server.
         #[action(deprecated_aliases = ["copilot::Reinstall"])]
         Reinstall,
+        /// Restarts the Copilot Edit Predictions language server.
+        Restart,
     ]
 );
 
@@ -246,6 +248,7 @@ pub struct Copilot {
     server: CopilotServer,
     server_status: Option<request::DidChangeStatusParams>,
     in_flight_requests: Arc<AtomicUsize>,
+    last_proxy_config: (Option<String>, Option<bool>),
     buffers: HashSet<WeakEntity<Buffer>>,
     server_id: LanguageServerId,
     _subscriptions: Vec<Subscription>,
@@ -378,6 +381,13 @@ impl Copilot {
             .chain(send_focus_notification)
             .chain(global_authentication_events)
             .collect();
+        let initial_proxy_config = {
+            let copilot_settings = &all_language_settings(None, cx).edit_predictions.copilot;
+            (
+                copilot_settings.proxy.clone(),
+                copilot_settings.proxy_no_verify,
+            )
+        };
         let mut this = Self {
             server_id: new_server_id,
             fs,
@@ -385,6 +395,7 @@ impl Copilot {
             server: CopilotServer::Disabled,
             server_status: None,
             in_flight_requests: Arc::new(AtomicUsize::new(0)),
+            last_proxy_config: initial_proxy_config,
             buffers: Default::default(),
             _subscriptions,
         };
@@ -414,12 +425,28 @@ impl Copilot {
                     cx.notify();
                 }
             } else {
-                // Only start if AI is enabled
-                this.start_copilot(true, false, cx);
-                if let Ok(server) = this.server.as_running() {
-                    notify_did_change_config_to_server(&server.lsp, cx)
-                        .context("copilot setting change: did change configuration")
-                        .log_err();
+                let current_proxy_config = {
+                    let copilot_settings = &all_language_settings(None, cx).edit_predictions.copilot;
+                    (
+                        copilot_settings.proxy.clone(),
+                        copilot_settings.proxy_no_verify,
+                    )
+                };
+                if current_proxy_config != this.last_proxy_config {
+                    this.last_proxy_config = current_proxy_config;
+                    if !matches!(this.server, CopilotServer::Disabled) {
+                        this.restart(cx);
+                    } else {
+                        this.start_copilot(true, false, cx);
+                    }
+                } else {
+                    // Only start if AI is enabled
+                    this.start_copilot(true, false, cx);
+                    if let Ok(server) = this.server.as_running() {
+                        notify_did_change_config_to_server(&server.lsp, cx)
+                            .context("copilot setting change: did change configuration")
+                            .log_err();
+                    }
                 }
             }
             this.update_action_visibilities(cx);
@@ -492,26 +519,27 @@ impl Copilot {
         &self,
         copilot_settings: &CopilotEditPredictionSettings,
     ) -> Option<HashMap<String, String>> {
-        let proxy_url = copilot_settings.proxy.clone()?;
-        let no_verify = copilot_settings.proxy_no_verify;
-        let http_or_https_proxy = if proxy_url.starts_with("http:") {
-            Some("HTTP_PROXY")
-        } else if proxy_url.starts_with("https:") {
-            Some("HTTPS_PROXY")
-        } else {
-            log::error!(
-                "Unsupported protocol scheme for language server proxy (must be http or https)"
-            );
-            None
-        };
-
         let mut env = HashMap::default();
 
-        if let Some(proxy_type) = http_or_https_proxy {
-            env.insert(proxy_type.to_string(), proxy_url);
-            if let Some(true) = no_verify {
-                env.insert("NODE_TLS_REJECT_UNAUTHORIZED".to_string(), "0".to_string());
+        if let Some(proxy_url) = copilot_settings.proxy.clone() {
+            let http_or_https_proxy = if proxy_url.starts_with("http:") {
+                Some("HTTP_PROXY")
+            } else if proxy_url.starts_with("https:") {
+                Some("HTTPS_PROXY")
+            } else {
+                log::error!(
+                    "Unsupported protocol scheme for language server proxy (must be http or https)"
+                );
+                None
             };
+
+            if let Some(proxy_type) = http_or_https_proxy {
+                env.insert(proxy_type.to_string(), proxy_url);
+            }
+        }
+
+        if copilot_settings.proxy_no_verify == Some(true) {
+            env.insert("NODE_TLS_REJECT_UNAUTHORIZED".to_string(), "0".to_string());
         }
 
         #[cfg(feature = "copilot-chat")]
@@ -572,6 +600,7 @@ impl Copilot {
             }),
             server_status: None,
             in_flight_requests: Arc::new(AtomicUsize::new(0)),
+            last_proxy_config: (None, None),
             _subscriptions: vec![
                 send_focus_notification,
                 cx.on_app_quit(Self::shutdown_language_server),
@@ -592,6 +621,38 @@ impl Copilot {
     ) {
         let start_language_server = async {
             let server_path = get_copilot_lsp(fs, node_runtime).await?;
+
+            #[cfg(target_os = "windows")]
+            let mut env = env;
+            #[cfg(target_os = "windows")]
+            if env::var_os("NODE_EXTRA_CA_CERTS")
+                .filter(|value| !value.is_empty())
+                .is_none()
+            {
+                let bundle_path = paths::copilot_dir().join("windows-ca-bundle.pem");
+                let export_path = bundle_path.clone();
+                match cx
+                    .background_executor()
+                    .spawn(async move { export_windows_ca_bundle(&export_path) })
+                    .await
+                {
+                    Ok(count) if count > 0 => {
+                        log::info!(
+                            "Exported {count} Windows system CA certificates to {bundle_path:?} for Copilot"
+                        );
+                        env.get_or_insert_default().insert(
+                            "NODE_EXTRA_CA_CERTS".to_string(),
+                            bundle_path.to_string_lossy().into_owned(),
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        log::warn!(
+                            "Failed to export Windows system CA certificates for Copilot: {err:#}"
+                        );
+                    }
+                }
+            }
 
             let arguments: Vec<OsString> = vec!["--stdio".into()];
             let binary = LanguageServerBinary {
@@ -869,6 +930,46 @@ impl Copilot {
             CopilotServer::Disabled => cx.background_spawn(async { anyhow::Ok(()) }),
             _ => Task::ready(Err(anyhow!("copilot hasn't started yet"))),
         }
+    }
+
+    pub fn restart(&mut self, cx: &mut Context<Self>) {
+        if DisableAiSettings::get_global(cx).disable_ai {
+            return;
+        }
+        self.server_status = None;
+        self.in_flight_requests.store(0, Ordering::Release);
+        let shutdown = match mem::replace(&mut self.server, CopilotServer::Disabled) {
+            CopilotServer::Running(server) => {
+                let shutdown_future = server.lsp.shutdown();
+                Some(cx.background_spawn(async move {
+                    if let Some(fut) = shutdown_future {
+                        fut.await;
+                    }
+                }))
+            }
+            _ => None,
+        };
+        if let Some(task) = shutdown {
+            task.detach();
+        }
+
+        let language_settings = all_language_settings(None, cx);
+        let env = self.build_env(&language_settings.edit_predictions.copilot);
+        self.last_proxy_config = (
+            language_settings.edit_predictions.copilot.proxy.clone(),
+            language_settings.edit_predictions.copilot.proxy_no_verify,
+        );
+        let server_id = self.server_id;
+        let fs = self.fs.clone();
+        let node_runtime = self.node_runtime.clone();
+        let start_task = cx
+            .spawn(async move |this, cx| {
+                Self::start_language_server(server_id, fs, node_runtime, env, this, false, cx)
+                    .await
+            })
+            .shared();
+        self.server = CopilotServer::Starting { task: start_task };
+        cx.notify();
     }
 
     pub fn reinstall(&mut self, cx: &mut Context<Self>) -> Shared<Task<()>> {
@@ -1215,10 +1316,25 @@ impl Copilot {
 
             let _guard = InFlightRequestGuard {
                 in_flight_requests,
-                copilot: this,
+                copilot: this.clone(),
                 cx: cx.clone(),
             };
-            background_task.await
+            let result = background_task.await;
+            if result.as_ref().is_ok_and(|items| !items.is_empty()) {
+                this.update(cx, |copilot, cx| {
+                    if copilot.server_status.as_ref().is_some_and(|status| {
+                        matches!(
+                            status.kind,
+                            request::StatusKind::Error | request::StatusKind::Warning
+                        )
+                    }) {
+                        copilot.server_status = None;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+            result
         })
     }
 
@@ -1334,7 +1450,7 @@ impl Copilot {
     }
 
     fn update_action_visibilities(&self, cx: &mut App) {
-        let signed_in_actions = [TypeId::of::<Reinstall>()];
+        let signed_in_actions = [TypeId::of::<Reinstall>(), TypeId::of::<Restart>()];
 
         let is_ai_disabled = DisableAiSettings::get_global(cx).disable_ai;
         let filter = CommandPaletteFilter::global_mut(cx);
@@ -1371,6 +1487,7 @@ fn notify_did_change_config_to_server(
         .edit_predictions
         .copilot
         .clone();
+    let nes_enabled = copilot_settings.enable_next_edit_suggestions.unwrap_or(true);
 
     let settings = json!({
         "http": {
@@ -1379,6 +1496,13 @@ fn notify_did_change_config_to_server(
         },
         "github-enterprise": {
             "uri": settings::CopilotSettings::get_global(cx).enterprise_uri
+        },
+        "github": {
+            "copilot": {
+                "nextEditSuggestions": {
+                    "enabled": nes_enabled
+                }
+            }
         }
     });
 
@@ -1388,6 +1512,76 @@ fn notify_did_change_config_to_server(
         })
         .ok();
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn export_windows_ca_bundle(bundle_path: &Path) -> Result<usize> {
+    use base64::Engine as _;
+    use windows::{
+        Win32::Security::Cryptography::{
+            CERT_CONTEXT, CertCloseStore, CertEnumCertificatesInStore, CertOpenSystemStoreW,
+            CertVerifyTimeValidity,
+        },
+        core::w,
+    };
+
+    let mut seen_der = HashSet::default();
+    let mut pem_output = String::new();
+
+    for store_name in [w!("ROOT"), w!("CA")] {
+        let Ok(store) = (unsafe { CertOpenSystemStoreW(None, store_name) }) else {
+            continue;
+        };
+
+        let mut prev_context: *const CERT_CONTEXT = std::ptr::null();
+        loop {
+            let context = unsafe { CertEnumCertificatesInStore(store, Some(prev_context)) };
+            if context.is_null() {
+                break;
+            }
+            prev_context = context;
+
+            // Skip expired or not-yet-valid certificates so Node does not reject the bundle.
+            let time_valid = unsafe { CertVerifyTimeValidity(None, (*context).pCertInfo) };
+            if time_valid != 0 {
+                continue;
+            }
+
+            let der = unsafe {
+                std::slice::from_raw_parts(
+                    (*context).pbCertEncoded,
+                    (*context).cbCertEncoded as usize,
+                )
+            };
+            if !seen_der.insert(der.to_vec()) {
+                continue;
+            }
+
+            let encoded = base64::engine::general_purpose::STANDARD.encode(der);
+            pem_output.push_str("-----BEGIN CERTIFICATE-----\n");
+            for chunk in encoded.as_bytes().chunks(64) {
+                if let Ok(line) = std::str::from_utf8(chunk) {
+                    pem_output.push_str(line);
+                    pem_output.push('\n');
+                }
+            }
+            pem_output.push_str("-----END CERTIFICATE-----\n");
+        }
+
+        unsafe {
+            CertCloseStore(Some(store), 0).log_err();
+        }
+    }
+
+    let cert_count = seen_der.len();
+    if cert_count > 0 {
+        if let Some(parent) = bundle_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(bundle_path, pem_output)?;
+    }
+
+    Ok(cert_count)
 }
 
 async fn clear_copilot_dir() {
@@ -1491,6 +1685,7 @@ mod tests {
             server: CopilotServer::Disabled,
             server_status: None,
             in_flight_requests: Arc::new(AtomicUsize::new(0)),
+            last_proxy_config: (None, None),
             buffers: Default::default(),
             _subscriptions: vec![],
         });
@@ -1839,6 +2034,7 @@ mod tests {
             server: CopilotServer::Disabled,
             server_status: None,
             in_flight_requests: Arc::new(AtomicUsize::new(0)),
+            last_proxy_config: (None, None),
             buffers: Default::default(),
             _subscriptions: vec![],
         });
@@ -1953,5 +2149,63 @@ mod tests {
             let settings_store = SettingsStore::test(cx);
             cx.set_global(settings_store);
         });
+    }
+
+    #[gpui::test]
+    async fn test_build_env_proxy_no_verify_without_proxy(cx: &mut TestAppContext) {
+        init_test(cx);
+        cx.update(|cx| {
+            DisableAiSettings::register(cx);
+            AllLanguageSettings::register(cx);
+            DisableAiSettings::override_global(DisableAiSettings { disable_ai: true }, cx);
+        });
+
+        let copilot = cx.new(|cx| Copilot {
+            server_id: LanguageServerId(0),
+            fs: FakeFs::new(cx.background_executor().clone()),
+            node_runtime: NodeRuntime::unavailable(),
+            server: CopilotServer::Disabled,
+            server_status: None,
+            in_flight_requests: Arc::new(AtomicUsize::new(0)),
+            last_proxy_config: (None, None),
+            buffers: Default::default(),
+            _subscriptions: vec![],
+        });
+
+        copilot.read_with(cx, |copilot, _| {
+            let env = copilot
+                .build_env(&CopilotEditPredictionSettings {
+                    proxy: None,
+                    proxy_no_verify: Some(true),
+                    enable_next_edit_suggestions: None,
+                    prediction_debounce: Default::default(),
+                })
+                .expect("expected env when proxy_no_verify is true");
+            assert_eq!(
+                env.get("NODE_TLS_REJECT_UNAUTHORIZED").map(String::as_str),
+                Some("0")
+            );
+            assert!(!env.contains_key("HTTP_PROXY"));
+            assert!(!env.contains_key("HTTPS_PROXY"));
+        });
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn test_export_windows_ca_bundle() {
+        let bundle_path = std::env::temp_dir().join(format!(
+            "akali-windows-ca-test-{}.pem",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&bundle_path);
+        let count = export_windows_ca_bundle(&bundle_path).unwrap();
+        assert!(
+            count > 0,
+            "expected at least one Windows system CA certificate"
+        );
+        let pem = std::fs::read_to_string(&bundle_path).unwrap();
+        assert!(pem.contains("-----BEGIN CERTIFICATE-----"));
+        assert!(pem.contains("-----END CERTIFICATE-----"));
+        let _ = std::fs::remove_file(&bundle_path);
     }
 }

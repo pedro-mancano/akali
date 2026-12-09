@@ -3681,6 +3681,7 @@ name = "copilot"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "collections",
  "command_palette_hooks",
  "copilot_chat",
@@ -3707,6 +3708,7 @@ dependencies = [
  "theme",
  "theme_settings",
  "util",
+ "windows 0.62.2",
  "workspace",
  "zlog",
 ]
@@ -18134,6 +18136,7 @@ dependencies = [
  "serde",
  "serde_json",
  "text",
+ "theme",
  "ui",
  "util",
  "workspace",

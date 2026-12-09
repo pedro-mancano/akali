@@ -31,8 +31,9 @@ const OPEN_AI_COMPATIBLE_API_URL_PLACEHOLDER: &str = "http://localhost:8080/v1/c
 #[cfg(feature = "ai")]
 const OPEN_AI_COMPATIBLE_MODEL_PLACEHOLDER: &str = "qwen2.5-coder:3b-base";
 
+use crate::SettingsFieldMetadata;
 #[cfg(feature = "ai")]
-use crate::{SettingsFieldMetadata, components::SettingsInputField};
+use crate::components::SettingsInputField;
 use crate::{
     SettingField, SettingItem, SettingsPageItem, SettingsWindow, USER,
     components::SettingsSectionHeader,
@@ -1042,37 +1043,152 @@ fn render_zed_provider(
 }
 
 fn copilot_settings() -> Box<[SettingsPageItem]> {
-    Box::new([SettingsPageItem::SettingItem(SettingItem {
-        title: "Prediction Debounce",
-        description: "Delay in milliseconds before automatically requesting a prediction after typing stops. Set to 0 to request predictions immediately.",
-        field: Box::new(SettingField {
-            organization_override: None,
-            pick: |settings| {
-                settings
-                    .project
-                    .all_languages
-                    .edit_predictions
-                    .as_ref()?
-                    .copilot
-                    .as_ref()?
-                    .prediction_debounce
-                    .as_ref()
-            },
-            write: |settings, value, _app: &App| {
-                settings
-                    .project
-                    .all_languages
-                    .edit_predictions
-                    .get_or_insert_default()
-                    .copilot
-                    .get_or_insert_default()
-                    .prediction_debounce = value;
-            },
-            json_path: Some("edit_predictions.copilot.prediction_debounce"),
+    Box::new([
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Next Edit Suggestions (NES)",
+            description: "Predict multi-line and next-location edits in addition to inline ghost text.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                pick: |settings| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .as_ref()?
+                        .copilot
+                        .as_ref()?
+                        .enable_next_edit_suggestions
+                        .as_ref()
+                },
+                write: |settings, value, _app: &App| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .get_or_insert_default()
+                        .copilot
+                        .get_or_insert_default()
+                        .enable_next_edit_suggestions = value;
+                },
+                json_path: Some("edit_predictions.copilot.enable_next_edit_suggestions"),
+            }),
+            metadata: None,
+            files: USER,
         }),
-        metadata: None,
-        files: USER,
-    })])
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Prediction Debounce",
+            description: "Delay in milliseconds before automatically requesting a prediction after typing stops. Set to 0 to request predictions immediately.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                pick: |settings| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .as_ref()?
+                        .copilot
+                        .as_ref()?
+                        .prediction_debounce
+                        .as_ref()
+                },
+                write: |settings, value, _app: &App| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .get_or_insert_default()
+                        .copilot
+                        .get_or_insert_default()
+                        .prediction_debounce = value;
+                },
+                json_path: Some("edit_predictions.copilot.prediction_debounce"),
+            }),
+            metadata: None,
+            files: USER,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Proxy URL",
+            description: "HTTP or HTTPS proxy URL for the Copilot language server.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                pick: |settings| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .as_ref()?
+                        .copilot
+                        .as_ref()?
+                        .proxy
+                        .as_ref()
+                },
+                write: |settings, value, _app: &App| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .get_or_insert_default()
+                        .copilot
+                        .get_or_insert_default()
+                        .proxy = value;
+                },
+                json_path: Some("edit_predictions.copilot.proxy"),
+            }),
+            metadata: Some(Box::new(SettingsFieldMetadata {
+                placeholder: Some("http://proxy.company.com:8080"),
+                ..Default::default()
+            })),
+            files: USER,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Ignore Proxy TLS Errors",
+            description: "Disable TLS certificate verification for Copilot. Akali automatically trusts Windows system root certificates; only enable this if your corporate proxy still fails TLS verification.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                pick: |settings| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .as_ref()?
+                        .copilot
+                        .as_ref()?
+                        .proxy_no_verify
+                        .as_ref()
+                },
+                write: |settings, value, _app: &App| {
+                    settings
+                        .project
+                        .all_languages
+                        .edit_predictions
+                        .get_or_insert_default()
+                        .copilot
+                        .get_or_insert_default()
+                        .proxy_no_verify = value;
+                },
+                json_path: Some("edit_predictions.copilot.proxy_no_verify"),
+            }),
+            metadata: None,
+            files: USER,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Enterprise URI",
+            description: "GitHub Enterprise Server URI for Copilot.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                pick: |settings| settings.copilot.as_ref()?.enterprise_uri.as_ref(),
+                write: |settings, value, _app: &App| {
+                    settings.copilot.get_or_insert_default().enterprise_uri = value;
+                },
+                json_path: Some("copilot.enterprise_uri"),
+            }),
+            metadata: Some(Box::new(SettingsFieldMetadata {
+                placeholder: Some("https://company.ghe.com"),
+                ..Default::default()
+            })),
+            files: USER,
+        }),
+    ])
 }
 
 fn render_github_copilot_provider(

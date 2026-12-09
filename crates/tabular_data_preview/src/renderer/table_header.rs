@@ -555,6 +555,11 @@ impl TableView {
         let always_show_buttons = has_active_filter || has_active_sort;
         let group_name = SharedString::from(format!("table-col-header-{}", col_idx.get()));
 
+        let accent_color = self
+            .settings
+            .rainbow_columns
+            .then(|| cx.theme().accents().color_for_index(col_idx.get() as u32));
+
         let colors = cx.theme().colors();
         let base_bg = colors.editor_background;
         let grad_width_hovered = px(100.);
@@ -568,9 +573,14 @@ impl TableView {
             .relative()
             .overflow_hidden()
             .w_full()
+            .px_2()
             .items_center()
             .font_buffer(cx)
             .text_buffer(cx)
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .when_some(accent_color, |this, color| {
+                this.border_t_2().border_color(color).text_color(color)
+            })
             .child({
                 let header_text_cell = div()
                     .id(ElementId::NamedInteger(

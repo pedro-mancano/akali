@@ -179,6 +179,7 @@ pub enum HighlightKey {
     PendingInput,
     PickerPreview,
     ProjectSearchView,
+    RainbowCsv(usize),
     Rename,
     SearchWithinRange,
     SelectedTextHighlight,

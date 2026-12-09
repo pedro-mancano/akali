@@ -48,6 +48,10 @@ sum_tree.workspace = true
 util.workspace = true
 workspace.workspace = true
 
+[target.'cfg(target_os = "windows")'.dependencies]
+base64.workspace = true
+windows = { workspace = true, features = ["Win32_Security_Cryptography"] }
+
 [dev-dependencies]
 collections = { workspace = true, features = ["test-support"] }
 editor = { workspace = true, features = ["test-support"] }

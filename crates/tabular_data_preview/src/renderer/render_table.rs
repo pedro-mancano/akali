@@ -136,13 +136,21 @@ impl TableView {
                 .as_ref()
                 .is_some_and(|selection| selection.focus == data_cell_id);
 
+            let zebra_bg = (this.settings.zebra_striping && display_row.0 % 2 == 1)
+                .then(|| cx.theme().colors().surface_background.opacity(0.45));
+
             let cell_bg = if is_focus_cell {
                 Some(cx.theme().colors().element_selected)
             } else if is_in_selection {
                 Some(cx.theme().colors().element_hover)
             } else {
-                None
+                zebra_bg
             };
+
+            let cell_text_color = this
+                .settings
+                .colorize_cells
+                .then(|| cx.theme().accents().color_for_index(col.0 as u32));
 
             let cell = div()
                 .size_full()
@@ -159,6 +167,7 @@ impl TableView {
                     display_cell_id,
                     cell_content,
                     this.settings.vertical_alignment,
+                    cell_text_color,
                     cx,
                 ));
 
