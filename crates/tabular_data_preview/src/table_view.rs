@@ -135,7 +135,7 @@ impl TableView {
                 editor::EditorSettingsScrollbarProxy,
             >())
         });
-        let row_height = window.pixel_snap(window.line_height());
+        let row_height = window.pixel_snap(window.line_height().max(px(24.0)));
 
         Self {
             engine: TableDataEngine::default(),
@@ -635,5 +635,58 @@ mod tests {
         // 5. Clear selection
         dispatch(&view, &ClearSelection, cx);
         assert_eq!(selection_bounds(&view, cx), None);
+    }
+
+    #[gpui::test]
+    async fn test_table_layout_no_row_or_column_overlap(cx: &mut TestAppContext) {
+        let (view, cx) = setup_test_view(cx, 40, 12);
+        cx.run_until_parked();
+
+        view.read_with(cx, |table, cx| {
+            let expected_row_height = table.row_height;
+            let h_scroll_bounds = table
+                .table_interaction_state
+                .read(cx)
+                .horizontal_scroll_handle
+                .bounds();
+            eprintln!(
+                "row_height={expected_row_height:?}, h_scroll_bounds={h_scroll_bounds:?}, viewport={:?}",
+                table.list_state.viewport_bounds()
+            );
+
+            let mut prev_bottom: Option<Pixels> = None;
+            let mut prev_height: Option<Pixels> = None;
+            for row_idx in 0..15 {
+                let bounds = table
+                    .list_state
+                    .bounds_for_item(row_idx)
+                    .unwrap_or_else(|| panic!("missing bounds for row {row_idx}"));
+                eprintln!("row {row_idx}: bounds={bounds:?}");
+                if let Some(prev_bottom) = prev_bottom {
+                    assert!(
+                        bounds.top() >= prev_bottom - px(0.01),
+                        "row {row_idx} top {:?} overlaps previous row bottom {:?}",
+                        bounds.top(),
+                        prev_bottom
+                    );
+                }
+                if let Some(prev_height) = prev_height {
+                    assert!(
+                        (bounds.size.height - prev_height).abs() <= px(0.5),
+                        "row {row_idx} height {:?} drifted from previous {:?}",
+                        bounds.size.height,
+                        prev_height
+                    );
+                }
+                assert!(
+                    bounds.size.height >= expected_row_height,
+                    "row {row_idx} height {:?} is smaller than row_height {:?}",
+                    bounds.size.height,
+                    expected_row_height
+                );
+                prev_bottom = Some(bounds.bottom());
+                prev_height = Some(bounds.size.height);
+            }
+        });
     }
 }

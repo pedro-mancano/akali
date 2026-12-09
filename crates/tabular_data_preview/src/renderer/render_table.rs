@@ -112,7 +112,7 @@ impl TableView {
             .and_then(|selection| selection.display_bounds(this.engine.d2d_mapping()));
 
         let mut elements = Vec::with_capacity(cols);
-        elements.push(this.create_row_identifier_cell(display_row, data_row, cx)?);
+        elements.push(this.create_row_identifier_cell(display_row, data_row, row_height, cx)?);
 
         // Remaining columns: actual table data
         for col in (0..this.engine.contents.number_of_cols).map(AnyColumn) {
@@ -154,6 +154,9 @@ impl TableView {
 
             let cell = div()
                 .size_full()
+                .when(this.settings.multiline_cells_effectively_enabled(), |div| {
+                    div.min_h(row_height)
+                })
                 .when(
                     !this.settings.multiline_cells_effectively_enabled(),
                     |div| {

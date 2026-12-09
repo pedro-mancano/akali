@@ -566,7 +566,7 @@ fn is_pinned_layout(pinned_cols: usize, cols: usize) -> bool {
 fn base_cell_style(width: Option<Length>) -> Div {
     div()
         .px_1p5()
-        .when_some(width, |this, width| this.w(width))
+        .when_some(width, |this, width| this.w(width).flex_shrink_0())
         .when(width.is_none(), |this| this.flex_1())
         .whitespace_nowrap()
         .text_ellipsis()
@@ -580,7 +580,7 @@ fn base_cell_style_text(width: Option<Length>, use_ui_font: bool, cx: &App) -> D
 fn render_cell(width: Option<Length>, cell: AnyElement, ctx: &TableRenderContext, cx: &App) -> Div {
     if ctx.disable_base_cell_style {
         div()
-            .when_some(width, |this, width| this.w(width))
+            .when_some(width, |this, width| this.w(width).flex_shrink_0())
             .when(width.is_none(), |this| this.flex_1())
             .overflow_hidden()
             .child(cell)
@@ -711,7 +711,7 @@ pub fn render_table_row(
             .overflow_x_scroll()
             .restrict_scroll_to_axis()
             .flex()
-            .child(render_section(Box::new(scrollable_cells.into_iter())));
+            .child(render_section(Box::new(scrollable_cells.into_iter())).flex_shrink_0());
 
         if let Some(ref handle) = table_context.h_scroll_handle {
             scrollable_section = scrollable_section.track_scroll(handle);
@@ -807,8 +807,11 @@ pub fn render_table_header(
                     )
                 }));
 
-        let inner = div().flex().flex_row().children(scrollable.into_iter().map(
-            |(header_idx, h, width)| {
+        let inner = div()
+            .flex()
+            .flex_row()
+            .flex_shrink_0()
+            .children(scrollable.into_iter().map(|(header_idx, h, width)| {
                 render_header_cell(
                     h,
                     width,
@@ -818,8 +821,7 @@ pub fn render_table_header(
                     use_ui_font,
                     cx,
                 )
-            },
-        ));
+            }));
         let mut scrollable_section = div()
             .id("table-header-scrollable")
             .flex_grow_1()

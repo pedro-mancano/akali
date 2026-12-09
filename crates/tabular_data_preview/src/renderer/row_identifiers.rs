@@ -114,6 +114,9 @@ impl TableView {
             .items_center()
             .justify_center()
             .gap_1()
+            .when(self.settings.rainbow_columns, |this| {
+                this.border_t_2().border_color(gpui::transparent_black())
+            })
             .when(has_line_numbers, |row| {
                 // A dedicated toggle (rather than only exposing this in the settings popover) so
                 // toggling shows its effect on the row identifier column immediately, instead of
@@ -156,6 +159,7 @@ impl TableView {
         &self,
         display_row: DisplayRow,
         data_row: DataRow,
+        row_height: ui::Pixels,
         cx: &Context<'_, TableView>,
     ) -> Option<AnyElement> {
         let row_identifier: SharedString = match self.settings.numbering_type {
@@ -174,12 +178,16 @@ impl TableView {
             RowIdentifiers::RowNum => (*display_row + 1).to_string().into(),
         };
 
+        let multiline = self.settings.multiline_cells_effectively_enabled();
         let value = div()
             .flex()
             .px_1()
             .border_color(cx.theme().colors().border_variant)
             .bg(cx.theme().colors().panel_background)
-            .h_full()
+            .when(multiline, |div| div.min_h(row_height))
+            .when(!multiline, |div| {
+                div.h(row_height).whitespace_nowrap().overflow_hidden()
+            })
             .text_color(cx.theme().colors().text_muted)
             .justify_center()
             .items_center()

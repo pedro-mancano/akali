@@ -11,7 +11,7 @@ use super::settings::settings_popover_menu;
 impl Render for TableView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let row_height = window.pixel_snap(window.line_height());
+        let row_height = window.pixel_snap(window.line_height().max(px(24.0)));
         if row_height != self.row_height {
             self.row_height = row_height;
             // Font size (rem size, buffer font override, ...) changed since the list was last
@@ -64,7 +64,8 @@ impl Render for TableView {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .size_full()
+                    .w_full()
+                    .overflow_hidden()
                     .child(if is_loading || total_cols == 0 {
                         v_flex()
                             .size_full()
