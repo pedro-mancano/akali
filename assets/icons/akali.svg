@@ -1,0 +1,8 @@
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <g transform="translate(8, 8) rotate(-45)">
+    <circle cx="-6.3" cy="0" r="1.45" stroke="black" stroke-width="1.15" />
+    <rect x="-4.7" y="-0.75" width="3.1" height="1.5" rx="0.4" fill="black" fill-opacity="0.72" />
+    <polygon points="-1.9,0 0.2,-2.35 8.1,0" fill="black" />
+    <polygon points="-1.9,0 0.2,2.35 8.1,0" fill="black" fill-opacity="0.58" />
+  </g>
+</svg>

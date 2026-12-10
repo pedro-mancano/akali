@@ -191,7 +191,7 @@ impl ApplicationMenu {
                     .trigger_with_tooltip(
                         IconButton::new(
                             SharedString::from(format!("{}-menu-trigger", menu_name)),
-                            ui::IconName::Menu,
+                            ui::IconName::Akali,
                         )
                         .style(ButtonStyle::Subtle)
                         .icon_size(IconSize::Small)
@@ -364,7 +364,19 @@ impl Render for ApplicationMenu {
                 this.child(self.render_application_menu(&self.entries[0]))
             })
             .when(all_menus_shown, |this| {
-                this.children(
+                this.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .pl_1p5()
+                        .pr_0p5()
+                        .child(
+                            ui::Icon::new(ui::IconName::Akali)
+                                .size(ui::IconSize::Small)
+                                .color(ui::Color::Muted),
+                        ),
+                )
+                .children(
                     self.entries
                         .iter()
                         .map(|entry| self.render_standard_menu(entry)),
